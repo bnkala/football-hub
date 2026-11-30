@@ -49,6 +49,15 @@ class Season(models.Model):
             models.UniqueConstraint(
                 fields=["competition", "name"],
                 name="unique_competition_season",
+            ),
+            models.UniqueConstraint(
+                fields=["competition"],
+                condition=models.Q(is_current=True),
+                name="unique_current_season_per_competition",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(end_date__gte=models.F("start_date")),
+                name="valid_season_date_range",
             )
         ]
 
@@ -66,6 +75,14 @@ class CompetitionEntry(models.Model):
         "clubs.Club",
         on_delete=models.CASCADE,
         related_name="competition_entries",
+    )
+
+    group = models.ForeignKey(
+        "CompetitionGroup",
+        on_delete=models.PROTECT,
+        related_name="entries",
+        null=True,
+        blank=True,
     )
 
     joined_at = models.DateField(auto_now_add=True)
@@ -167,3 +184,26 @@ class KnockoutTie(models.Model):
 
     def __str__(self):
         return f"{self.home_club.name} vs {self.away_club.name} - {self.knockout_round}"
+
+
+class CompetitionGroup(models.Model):
+    season = models.ForeignKey(
+        Season,
+        on_delete=models.CASCADE,
+        related_name="groups",
+    )
+
+    name = models.CharField(max_length=50)
+
+    class Meta:
+        ordering = ["name"]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=["season", "name"],
+                name="unique_competition_group_per_season",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.season} - {self.name}"

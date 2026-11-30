@@ -24,7 +24,7 @@ from players.views import PlayerViewSet
 from managers.views import ManagerViewSet
 from stadiums.views import StadiumViewSet
 from fixtures.views import MatchViewSet
-from competitions.views import CompetitionViewSet, SeasonViewSet, CompetitionEntryViewSet, KnockoutRoundViewSet
+from competitions.views import CompetitionViewSet, SeasonViewSet, CompetitionEntryViewSet, KnockoutRoundViewSet, CompetitionGroupViewSet
 
 router = DefaultRouter()
 
@@ -86,6 +86,12 @@ router.register(
     "knockout-rounds",
     KnockoutRoundViewSet,
     basename="knockout-round",
+)
+
+router.register(
+    "competition-groups",
+    CompetitionGroupViewSet,
+    basename="competition-group",
 )
 
 urlpatterns = [

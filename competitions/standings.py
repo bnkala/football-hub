@@ -1,8 +1,15 @@
 from competitions.models import CompetitionEntry
 from fixtures.models import Match
 
-def calculate_standings(season):
+def calculate_standings(season, group=None):
     entries = (CompetitionEntry.objects.filter(season=season).select_related("club"))
+
+    if group is not None:
+        if group.season_id != season.id:
+            raise ValueError("The group must belong to the selected season.")
+
+        entries = entries.filter(group=group)
+
 
     standings = {}
 
@@ -27,6 +34,7 @@ def calculate_standings(season):
         status="FINISHED",
         home_score__isnull=False,
         away_score__isnull=False,
+        knockout_tie__isnull=True,
     )
 
     for match in matches:
@@ -80,3 +88,18 @@ def calculate_standings(season):
         club["position"] = position
 
     return table
+
+def calculate_group_standings(season):
+    groups = season.groups.all().order_by("name", "id")
+
+    return [
+        {
+            "group_id": group.id,
+            "group_name": group.name,
+            "standings": calculate_standings(
+                season,
+                group=group,
+            ),
+        }
+        for group in groups
+    ]

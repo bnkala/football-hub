@@ -71,6 +71,34 @@ class MatchSerializer(serializers.ModelSerializer):
                         )
                     })
 
+        # Validate group-stage fixtures.
+        if season and home_club and away_club and not knockout_tie:
+            if season.groups.exists():
+                home_entry = CompetitionEntry.objects.filter(
+                    season=season,
+                    club=home_club,
+                ).first()
+
+                away_entry = CompetitionEntry.objects.filter(
+                    season=season,
+                    club=away_club,
+                ).first()
+
+                if (
+                    not home_entry
+                    or not away_entry
+                    or home_entry.group_id is None
+                    or away_entry.group_id is None
+                    or home_entry.group_id != away_entry.group_id
+                ):
+                    raise serializers.ValidationError({
+                        "away_club": (
+                            "Both clubs must belong to the same "
+                            "group for a group-stage fixture."
+                        )
+                    })
+
+
         # Finished matches must have a complete score.
         if status == "FINISHED":
             if home_score is None or away_score is None:
