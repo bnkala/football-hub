@@ -12,34 +12,111 @@ class MatchViewSet(viewsets.ModelViewSet):
     queryset = Match.objects.all().order_by("-kickoff")
     serializer_class = MatchSerializer
 
+    def _validate_integer_filter(
+        self,
+        field,
+        value,
+        minimum=1,
+    ):
+        if value is None or value == "":
+            return None
+
+        message = (
+            "Must be a positive integer."
+            if minimum == 1
+            else "Must be a non-negative integer."
+        )
+
+        try:
+            parsed_value = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError({
+                field: message,
+            }) from exc
+
+        if parsed_value < minimum:
+            raise ValidationError({
+                field: message,
+            })
+
+        return parsed_value
+
     def get_queryset(self):
+        from django.db.models import Q
+
         queryset = super().get_queryset()
+        params = self.request.query_params
 
-        league = self.request.query_params.get("league")
-        club = self.request.query_params.get("club")
-        status = self.request.query_params.get("status")
-        matchweek = self.request.query_params.get("matchweek")
-        season = self.request.query_params.get("season")
-        competition = self.request.query_params.get("competition")
+        league = self._validate_integer_filter(
+            "league",
+            params.get("league"),
+        )
 
-        if league:
-            queryset = queryset.filter(league_id=league)
+        club = self._validate_integer_filter(
+            "club",
+            params.get("club"),
+        )
 
-        if club:
-            from django.db.models import Q
-            queryset = queryset.filter(Q(home_club_id=club) | Q(away_club_id=club))
+        season = self._validate_integer_filter(
+            "season",
+            params.get("season"),
+        )
 
-        if status:
-            queryset = queryset.filter(status=status.upper())
+        competition = self._validate_integer_filter(
+            "competition",
+            params.get("competition"),
+        )
 
-        if matchweek:
-            queryset = queryset.filter(matchweek=matchweek)
+        matchweek = self._validate_integer_filter(
+            "matchweek",
+            params.get("matchweek"),
+            minimum=0,
+        )
 
-        if season:
-            queryset = queryset.filter(season_id=season)
+        match_status = params.get("status")
 
-        if competition:
-            queryset = queryset.filter(season__competition_id=competition)
+        if match_status:
+            match_status = match_status.upper()
+
+            if match_status not in Match.MatchStatus.values:
+                raise ValidationError({
+                    "status": (
+                        "Must be one of: "
+                        + ", ".join(Match.MatchStatus.values)
+                        + "."
+                    ),
+                })
+
+        if league is not None:
+            queryset = queryset.filter(
+                league_id=league,
+            )
+
+        if club is not None:
+            queryset = queryset.filter(
+                Q(home_club_id=club)
+                | Q(away_club_id=club)
+            )
+
+        if match_status:
+            queryset = queryset.filter(
+                status=match_status,
+            )
+
+        if matchweek is not None:
+            queryset = queryset.filter(
+                matchweek=matchweek,
+            )
+
+        if season is not None:
+            queryset = queryset.filter(
+                season_id=season,
+            )
+
+        if competition is not None:
+            queryset = queryset.filter(
+                season__competition_id=competition,
+            )
 
         return queryset
 
@@ -48,9 +125,18 @@ class MatchViewSet(viewsets.ModelViewSet):
         if not tie_id:
             return None
 
-        tie = KnockoutTie.objects.select_for_update().get(
-            pk=tie_id
-        )
+        try:
+            tie = KnockoutTie.objects.select_for_update().get(
+                pk=tie_id
+            )
+
+        except KnockoutTie.DoesNotExist as exc:
+            raise ValidationError({
+                "knockout_tie": (
+                    "This knockout tie no longer exists. "
+                    "Please refresh and retry your request."
+                )
+            }) from exc
 
         if tie.is_completed:
             raise ValidationError({
@@ -80,6 +166,16 @@ class MatchViewSet(viewsets.ModelViewSet):
 
                 locked_tie = self._lock_knockout_tie(
                     tie.pk if tie else None
+                )
+
+                # Revalidate relationships before saving.
+                if locked_tie:
+                    serializer.validated_data[
+                        "knockout_tie"
+                    ] = locked_tie
+
+                serializer.validate(
+                    serializer.validated_data
                 )
 
                 if locked_tie:
