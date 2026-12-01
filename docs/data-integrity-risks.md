@@ -531,3 +531,631 @@ automatic data importing and frontend integration.
 Passing regression tests confirm the tested
 behaviour only and do not establish that all
 concurrency risks have been eliminated.
+
+---
+
+## Player Relationships and Deletion Integrity
+
+Review date: 2026-12-01
+
+Milestone: 3F.4.7.7 - Model Relationships and Deletion Behaviour
+
+### Review Scope
+
+The review covered:
+
+- Forward and reverse player-club relationships.
+- Club cascading deletion.
+- Player deletion and parent record preservation.
+- Indirect player deletion through league deletion.
+- Cross-league player transfers.
+- Club league reassignment.
+- Knockout relationship deletion protection.
+- Preservation of unrelated database records.
+
+### Risk Summary
+
+| Risk ID | Description | Severity | Status |
+|---|---|---|---|
+| PLY-001 | Club deletion cascades to associated players | High | Open |
+| PLY-002 | League deletion indirectly deletes players | High | Open |
+| PLY-003 | Permanent player deletion without archival | Medium | Open |
+| PLY-004 | Player transfers overwrite previous club association | Medium | Open |
+
+### PLY-001 - Club Cascading Player Deletion
+
+Severity: High
+
+Status: Open
+
+Evidence: Confirmed through ORM and API tests.
+
+The Player model uses a mandatory ForeignKey to Club
+with on_delete=models.CASCADE.
+
+Deleting a club removes its associated player records
+when no protected relationship prevents deletion.
+
+Potential impact:
+
+- Loss of player profiles.
+- Loss of current squad information.
+- Reduced ability to maintain historical football records.
+
+Recommended mitigation:
+
+- Review club deletion business requirements.
+- Consider protected deletion or club archival.
+- Preserve player identity independently of club membership.
+
+### PLY-002 - Indirect Player Deletion Through League Deletion
+
+Severity: High
+
+Status: Open
+
+Evidence: Confirmed through ORM and API tests.
+
+The Club model uses a ForeignKey to League with
+on_delete=models.CASCADE.
+
+Deleting a league can therefore delete its clubs
+and their associated players.
+
+Potential impact:
+
+- Large-scale loss of player and club records.
+- Loss of squad information across multiple clubs.
+- Cross-application historical data loss.
+
+Recommended mitigation:
+
+- Review league deletion protection.
+- Consider league archival instead of permanent deletion.
+- Introduce dependency checks before destructive operations.
+
+### PLY-003 - Permanent Player Deletion
+
+Severity: Medium
+
+Status: Open
+
+Evidence: Confirmed through ORM and API tests.
+
+Player deletion permanently removes the player record
+while preserving the associated club, league and
+unrelated players.
+
+Potential impact:
+
+- Loss of player identity and profile information.
+- Future difficulties maintaining historical statistics.
+- No application-level player restoration mechanism
+  demonstrated within the current implementation.
+
+Recommended mitigation:
+
+- Consider player archival or soft deletion.
+- Define historical data retention requirements.
+- Review deletion permissions before production use.
+
+### PLY-004 - Player Club Membership History
+
+Severity: Medium
+
+Status: Open
+
+Evidence: Confirmed through player transfer tests
+and current model inspection.
+
+Player transfers update the existing club foreign key.
+The current Player model does not independently
+represent historical club memberships.
+
+Potential impact:
+
+- Previous club associations are not retained by
+  the Player model.
+- Historical squad reconstruction is limited.
+- Transfer history cannot be derived from the current
+  player record alone.
+
+Recommended mitigation:
+
+- Introduce a player club membership history model.
+- Consider season-based squad registrations.
+- Introduce transfer records when transfer management
+  is implemented.
+
+### Verified Protective Behaviour
+
+The following behaviours were successfully tested:
+
+- Player deletion preserves parent clubs and leagues.
+- Unrelated players remain unchanged.
+- Transferred players survive deletion of their
+  former clubs and leagues.
+- Club league reassignment preserves associated players.
+- Knockout participant protection prevents club and
+  league deletion in the tested ORM scenarios.
+- Protected deletion attempts preserve the tested
+  database records.
+
+### Remaining Limitations
+
+- API error handling for knockout-protected club
+  and league deletion requires further verification.
+- Concurrent player transfers and parent deletion
+  have not been tested in this review.
+- Historical squad and transfer models are not
+  implemented within the current scope.
+- Existing CASCADE policies remain unchanged.
+
+### Test Evidence
+
+| Test Class | Passing Tests |
+|---|---:|
+| PlayerModelRelationshipTests | 10 |
+| PlayerClubCascadeTests | 12 |
+| PlayerDeletionRelationshipTests | 12 |
+| PlayerCrossApplicationDeletionTests | 10 |
+| Total | 44 |
+
+All four test classes passed their targeted executions.
+
+Combined relationship regression is required before
+formal milestone closure.
+
+The existing deletion policies have been characterized,
+not approved as final production business requirements.
+
+---
+
+## Player Data Integrity and Concurrency
+
+Review date: 2026-12-01
+
+Milestone: 3F.4.7.8 - Data Integrity and Concurrency
+
+### Review Scope
+
+The review covered:
+
+- PostgreSQL database constraint enforcement.
+- Model and serializer validation consistency.
+- Direct ORM and bulk operation behaviour.
+- Transaction atomicity and rollback.
+- Concurrent player creation.
+- Concurrent player updates and transfers.
+- Concurrent player deletion.
+- Destination club validation race conditions.
+- Database integrity error handling.
+- Preservation of unrelated database records.
+
+### Risk Summary
+
+| Risk ID | Description | Severity | Status |
+|---|---|---|---|
+| PLY-005 | Direct ORM validation bypass | High | Open |
+| PLY-006 | Bulk operation validation bypass | High | Open |
+| PLY-007 | Duplicate player profiles | Medium | Decision required |
+| PLY-008 | Duplicate squad shirt numbers | Medium | Decision required |
+| PLY-009 | Concurrent player lost updates | High | Mitigated |
+| PLY-010 | Concurrent deletion response inconsistency | Medium | Mitigated |
+| PLY-011 | Destination club validation race | High | Partially mitigated |
+| PLY-012 | Cross-application lock coordination | High | Open |
+
+### PLY-005 - Direct ORM Validation Bypass
+
+Severity: High
+
+Status: Open
+
+Evidence: Confirmed through model, serializer and
+direct ORM validation tests.
+
+Direct ORM persistence does not automatically
+execute model full_clean() or serializer validation.
+
+The tested ORM operations permitted:
+
+- Unsupported player positions.
+- Future dates of birth.
+- Empty required text fields.
+
+Potential impact:
+
+- Invalid player profiles.
+- Inconsistent application data.
+- Invalid records introduced through scripts,
+  administrative workflows or data imports.
+
+Recommended mitigation:
+
+- Establish shared player validation rules.
+- Review model-level validation requirements.
+- Introduce appropriate database constraints.
+- Validate records before automated imports.
+
+### PLY-006 - Bulk Operation Validation Bypass
+
+Severity: High
+
+Status: Open
+
+Evidence: Confirmed through bulk_create(),
+bulk_update() and QuerySet.update() tests.
+
+Bulk operations can bypass application-level
+validation and persist unsupported field values.
+
+Database constraints continue to reject tested
+negative shirt numbers and invalid club references.
+
+Potential impact:
+
+- Large-scale invalid player data.
+- Inconsistent imported squad information.
+- Increased data correction requirements.
+
+Recommended mitigation:
+
+- Validate records before bulk persistence.
+- Introduce controlled import services.
+- Review database-level validation constraints.
+- Preserve atomicity during batch operations.
+
+### PLY-007 - Duplicate Player Profiles
+
+Severity: Medium
+
+Status: Decision required
+
+Evidence: Confirmed through database constraint,
+bulk creation and concurrent creation tests.
+
+The current Player model permits multiple records
+with identical profile attributes.
+
+Concurrent creation of identical profiles also
+succeeds and generates distinct primary keys.
+
+Potential impact:
+
+- Duplicate player identities.
+- Inaccurate squad counts.
+- Inconsistent future player statistics.
+
+Recommended mitigation:
+
+- Define player identity requirements.
+- Consider stable external player identifiers.
+- Introduce duplicate detection during imports.
+- Avoid assuming that player names are unique.
+
+### PLY-008 - Duplicate Squad Shirt Numbers
+
+Severity: Medium
+
+Status: Decision required
+
+Evidence: Confirmed through serializer, database
+constraint and concurrent creation tests.
+
+Multiple players belonging to the same club can
+currently have identical shirt numbers.
+
+The current model also permits zero and nullable
+shirt numbers.
+
+Potential impact:
+
+- Inconsistent squad representations.
+- Ambiguous player identification within squads.
+
+Recommended mitigation:
+
+- Define squad shirt number business rules.
+- Consider competition and season-specific
+  squad registrations.
+- Introduce uniqueness constraints only after
+  the relevant business requirements are agreed.
+
+### PLY-009 - Concurrent Player Lost Updates
+
+Severity: High
+
+Status: Mitigated
+
+Evidence: Confirmed through concurrent player
+update and transfer tests.
+
+Initial tests identified two failing scenarios:
+
+- Concurrent updates to independent player fields.
+- Concurrent club transfer and position update.
+
+Both requests could return HTTP 200 while one
+request silently overwrote another request's changes.
+
+Implemented mitigation:
+
+- Atomic PUT and PATCH operations.
+- PostgreSQL row-level locking.
+- Player retrieval within the locked transaction.
+
+Verification:
+
+- All eight concurrent update tests passed.
+- Independent changes were preserved in the
+  previously failing scenarios.
+- The subsequent 265-test player regression passed.
+
+Remaining limitations:
+
+- Direct ORM and bulk updates are not covered by
+  the Player API locking implementation.
+- Competing changes to the same field continue
+  to use last-write-wins behaviour.
+- Test synchronization does not independently
+  demonstrate database lock waiting.
+
+### PLY-010 - Concurrent Deletion Response Inconsistency
+
+Severity: Medium
+
+Status: Mitigated
+
+Evidence: Confirmed through concurrent player
+deletion tests.
+
+Initial testing demonstrated that two concurrent
+DELETE requests targeting the same player could
+both return HTTP 204.
+
+Implemented mitigation:
+
+- Atomic DELETE operations.
+- PostgreSQL row-level locking before deletion.
+
+Verification:
+
+- One competing deletion returns HTTP 204.
+- The other returns HTTP 404.
+- Concurrent update and deletion scenarios passed.
+- Concurrent transfer and deletion scenarios passed.
+- Unrelated database records remained unchanged.
+
+Remaining limitations:
+
+- Direct ORM deletion does not use the Player API
+  transaction and locking implementation.
+- Cross-application deletion requires additional
+  coordinated concurrency verification.
+
+### PLY-011 - Destination Club Validation Race
+
+Severity: High
+
+Status: Partially mitigated
+
+Evidence: Confirmed through controlled relationship
+race tests and database integrity error tests.
+
+A destination club could be deleted after serializer
+validation but before player creation or transfer.
+
+Initial testing returned HTTP 500 for both scenarios.
+
+PostgreSQL prevented invalid foreign key relationships
+from being persisted.
+
+Implemented mitigation:
+
+- Destination club revalidation before persistence.
+- Atomic player creation and update operations.
+- Targeted PostgreSQL foreign key error handling.
+- HTTP 400 responses for the recognized player-club
+  foreign key constraint violation.
+- Transaction rollback on unsuccessful persistence.
+
+Verification:
+
+- Both controlled relationship race tests passed.
+- Both known foreign key error tests passed.
+- Both unexpected integrity error tests passed.
+- Database snapshots confirmed rollback of
+  unsuccessful player persistence.
+
+Remaining limitations:
+
+- Revalidation narrows but does not eliminate
+  the validation-to-persistence race window.
+- Independently committed club deletion races
+  require additional verification.
+- Deferred constraint handling depends on the
+  surrounding transaction boundary.
+- The error mapping depends on the recognized
+  PostgreSQL constraint name.
+
+### PLY-012 - Cross-Application Lock Coordination
+
+Severity: High
+
+Status: Open
+
+Evidence: Architectural review and residual risks
+identified during player concurrency testing.
+
+Player update and deletion operations now acquire
+player-level database locks.
+
+However, coordinated lock ordering across players,
+clubs, leagues and related applications has not
+been comprehensively established.
+
+Potential impact:
+
+- Cross-application race conditions.
+- Potential database deadlocks.
+- Conflicting relationship modifications.
+- Unexpected failures during concurrent deletion
+  and transfer operations.
+
+Recommended mitigation:
+
+- Establish consistent cross-application lock ordering.
+- Review parent and dependent record transactions.
+- Test independently committed relationship changes.
+- Review club and league deletion policies.
+- Consider a dedicated cross-application integrity
+  hardening milestone.
+
+### Verified Protective Behaviour
+
+The following behaviours were successfully tested:
+
+- Database rejection of invalid club references.
+- Database rejection of negative shirt numbers.
+- Database rejection of duplicate primary keys.
+- Transaction rollback after unsuccessful writes.
+- Nested transaction savepoint recovery.
+- Concurrent creation of independent player records.
+- Preservation of independent concurrent updates.
+- Concurrent player transfer consistency.
+- Concurrent deletion response consistency.
+- Preservation of unrelated database records.
+- Controlled destination club race handling.
+- Recognized foreign key error translation.
+- Rollback after unexpected integrity errors.
+
+### Test Evidence
+
+| Test Class | Passing Tests |
+|---|---:|
+| PlayerDatabaseConstraintTests | 12 |
+| PlayerValidationConsistencyTests | 16 |
+| PlayerBulkOperationTests | 16 |
+| PlayerTransactionAtomicityTests | 12 |
+| PlayerConcurrentCreationTests | 8 |
+| PlayerConcurrentUpdateTests | 8 |
+| PlayerConcurrentDeletionTests | 8 |
+| PlayerRelationshipRaceTests | 2 |
+| PlayerIntegrityErrorHandlingTests | 4 |
+| Total | 86 |
+
+All nine test classes passed their targeted executions.
+
+Combined integrity regression and final application
+regression are required before formal closure.
+
+### Production Changes
+
+The Player API now includes:
+
+- Atomic player creation.
+- Atomic player updates and transfers.
+- Atomic player deletion.
+- Row-level locking for updates and deletion.
+- Destination club revalidation.
+- Targeted foreign key integrity error handling.
+
+No database schema changes were introduced during
+the concurrency correction phase.
+
+### Remaining Limitations
+
+Passing regression tests confirm the tested behaviour
+only and do not establish that all concurrency risks
+have been eliminated.
+
+Existing player deletion policies remain unchanged.
+
+Duplicate player profiles and squad shirt numbers
+have been characterized but are not approved as
+final production business requirements.
+
+Historical player memberships and transfer records
+remain outside the current implementation.
+
+Cross-application integrity hardening remains
+recommended, subject to scope approval.
+
+---
+
+## Player Testing Final Regression and Closure
+
+Review date: 2026-12-01
+
+Milestone: 3F.4.7.9 - Final Player Regression and Closure
+
+### Final Verification Results
+
+| Verification | Result |
+|---|---|
+| Player relationship regression | 44/44 passed |
+| Player integrity regression | 86/86 passed |
+| Complete player regression | 279/279 passed |
+| Complete backend regression | 1232/1232 passed |
+| Django system check | No issues |
+| Pending database migrations | None |
+| Git whitespace validation | Passed |
+| Production source review | Complete |
+| Unique project risk identifiers | 41 |
+| Player-related risk identifiers | 12 |
+
+### Regression Execution Times
+
+- Combined player integrity regression: 2.080 seconds.
+- Complete player regression: 9.286 seconds.
+- Complete backend regression: 21.204 seconds.
+
+### Testing Summary
+
+The Players application test suite increased from
+7 baseline tests to 279 passing tests.
+
+A total of 272 additional tests were implemented.
+
+The complete backend regression passed without
+detected test failures.
+
+All required player relationship, integrity and
+application regression checks are complete.
+
+### Implemented Improvements
+
+- Future date of birth validation.
+- Club filter validation.
+- Position filter validation.
+- Integer overflow protection.
+- Atomic player creation, updates and deletion.
+- PostgreSQL row-level locking.
+- Destination club revalidation.
+- Targeted foreign key integrity error handling.
+- Transaction rollback protection.
+
+### Residual Risks
+
+Cross-application concurrency coordination,
+ORM validation bypass, historical player data
+preservation and unresolved business rules
+remain documented for future consideration.
+
+Passing tests do not establish that all possible
+data integrity or concurrency risks are eliminated.
+
+Existing database deletion policies remain unchanged.
+
+### Closure Status
+
+Player testing implementation: Complete.
+
+Regression verification: Complete.
+
+Production source review: Complete.
+
+Version control checkpoint: Pending.
+
+Next application testing stage:
+3F.4.8 - Managers Testing.
