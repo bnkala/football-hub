@@ -9,3 +9,9 @@ db.sqlite3
 .coverage
 .coverage.*
 htmlcov/
+
+# Additional Python virtual environments
+.venv-*/
+
+# Generated coverage reports
+coverage.json

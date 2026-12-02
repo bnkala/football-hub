@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Automated testing and coverage
+coverage==7.17.5

@@ -10463,3 +10463,247 @@ class FixtureKnockoutRoundFormatRaceTests(
             "TWO_LEGGED",
             200,
         )
+
+
+class FixtureStaleStateProtectionTests(TestCase):
+
+    def setUp(self):
+        KnockoutFixtureCreationTests.setUp(self)
+
+        response = self.client.post(
+            self.list_url,
+            self.payload.copy(),
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+            response.data,
+        )
+
+        self.fixture = Match.objects.get(
+            pk=response.data["id"]
+        )
+
+        self.detail_url = reverse(
+            "fixture-detail",
+            args=[self.fixture.pk],
+        )
+
+    def database_snapshot(self):
+        from competitions.models import (
+            KnockoutRound,
+            KnockoutTie,
+        )
+
+        return {
+            "fixtures": list(
+                Match.objects.order_by("pk").values()
+            ),
+            "ties": list(
+                KnockoutTie.objects.order_by("pk").values()
+            ),
+            "rounds": list(
+                KnockoutRound.objects.order_by("pk").values()
+            ),
+            "clubs": list(
+                Club.objects.order_by("pk").values()
+            ),
+            "entries": list(
+                CompetitionEntry.objects.order_by("pk").values()
+            ),
+            "seasons": list(
+                Season.objects.order_by("pk").values()
+            ),
+            "competitions": list(
+                Competition.objects.order_by("pk").values()
+            ),
+            "leagues": list(
+                League.objects.order_by("pk").values()
+            ),
+        }
+
+    def assert_stale_fixture_rejected(
+        self,
+        method,
+        payload=None,
+    ):
+        from unittest.mock import patch
+        from competitions.models import KnockoutTie
+        from fixtures.views import MatchViewSet
+
+        hook_name = {
+            "patch": "perform_update",
+            "put": "perform_update",
+            "delete": "perform_destroy",
+        }[method]
+
+        original_hook = getattr(
+            MatchViewSet,
+            hook_name,
+        )
+
+        fixture_id = self.fixture.pk
+        tie_id = self.tie.pk
+
+        original_state = self.database_snapshot()
+
+        observed = {}
+
+        def detach_fixture_before_operation(
+            view,
+            argument,
+        ):
+            original_fixture = (
+                argument
+                if method == "delete"
+                else argument.instance
+            )
+
+            self.assertEqual(
+                original_fixture.pk,
+                fixture_id,
+            )
+
+            self.assertEqual(
+                original_fixture.knockout_tie_id,
+                tie_id,
+            )
+
+            updated = Match.objects.filter(
+                pk=fixture_id,
+            ).update(
+                knockout_tie=None,
+                leg=None,
+            )
+
+            self.assertEqual(updated, 1)
+
+            self.assertTrue(
+                KnockoutTie.objects.filter(
+                    pk=tie_id,
+                ).exists()
+            )
+
+            # The previously retrieved object remains stale.
+            self.assertEqual(
+                original_fixture.knockout_tie_id,
+                tie_id,
+            )
+
+            observed["state_after_detachment"] = (
+                self.database_snapshot()
+            )
+
+            return original_hook(
+                view,
+                argument,
+            )
+
+        with patch.object(
+            MatchViewSet,
+            hook_name,
+            autospec=True,
+            side_effect=detach_fixture_before_operation,
+        ) as mocked_hook:
+
+            request = getattr(self.client, method)
+
+            if method == "delete":
+                response = request(self.detail_url)
+            else:
+                response = request(
+                    self.detail_url,
+                    payload,
+                    format="json",
+                )
+
+            mocked_hook.assert_called_once()
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+            response.data,
+        )
+
+        self.assertIn(
+            "The fixture has changed. "
+            "Please retry your request.",
+            str(response.data),
+        )
+
+        self.assertIn(
+            "state_after_detachment",
+            observed,
+        )
+
+        expected_state = {
+            key: [record.copy() for record in records]
+            for key, records in original_state.items()
+        }
+
+        for record in expected_state["fixtures"]:
+            if record["id"] == fixture_id:
+                record["knockout_tie_id"] = None
+                record["leg"] = None
+
+        self.assertEqual(
+            observed["state_after_detachment"],
+            expected_state,
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            expected_state,
+        )
+
+        self.fixture.refresh_from_db()
+        self.tie.refresh_from_db()
+
+        self.assertIsNone(
+            self.fixture.knockout_tie_id
+        )
+
+        self.assertIsNone(self.fixture.leg)
+
+        self.assertFalse(self.tie.is_completed)
+        self.assertIsNone(self.tie.winner_id)
+
+    def test_patch_rejects_stale_knockout_relationship(self):
+        self.assert_stale_fixture_rejected(
+            "patch",
+            {
+                "kickoff": "2027-04-15T20:00:00Z",
+            },
+        )
+
+    def test_put_rejects_stale_knockout_relationship(self):
+        self.assert_stale_fixture_rejected(
+            "put",
+            {
+                **self.payload,
+                "kickoff": "2027-04-15T20:00:00Z",
+            },
+        )
+
+    def test_delete_rejects_stale_knockout_relationship(self):
+        self.assert_stale_fixture_rejected(
+            "delete",
+        )
+
+
+class FixtureModelStringRepresentationTests(TestCase):
+
+    def setUp(self):
+        FixtureAPITests.setUp(self)
+
+    def test_fixture_string_representation(self):
+        fixture = Match.objects.get(
+            pk=self.fixture.pk,
+        )
+
+        self.assertEqual(
+            str(fixture),
+            "Liverpool vs Arsenal",
+        )

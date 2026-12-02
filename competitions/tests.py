@@ -2886,3 +2886,806 @@ class FullKnockoutTournamentTests(KnockoutTestBase):
             tournament_fixtures.filter(status="FINISHED").count(),
             29,
         )
+
+
+class KnockoutWinnerDefensiveValidationTests(KnockoutTestBase):
+
+    def database_snapshot(self):
+        return {
+            "rounds": list(
+                KnockoutRound.objects.order_by("pk").values()
+            ),
+            "ties": list(
+                KnockoutTie.objects.order_by("pk").values()
+            ),
+            "fixtures": list(
+                Match.objects.order_by("pk").values()
+            ),
+            "clubs": list(
+                Club.objects.order_by("pk").values()
+            ),
+        }
+
+    def test_reject_fixture_with_mismatched_tie_participants(self):
+        arsenal = Club.objects.create(
+            name="Arsenal",
+            short_name="ARS",
+            league=self.league,
+            city="London",
+            stadium_name="Emirates Stadium",
+        )
+
+        self.create_match(
+            self.barcelona,
+            arsenal,
+            2,
+            1,
+        )
+
+        before = self.database_snapshot()
+
+        with self.assertRaisesMessage(
+            ValueError,
+            "Fixture clubs do not match the knockout tie.",
+        ):
+            calculate_aggregate(self.tie)
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        self.tie.refresh_from_db()
+
+        self.assertFalse(self.tie.is_completed)
+        self.assertIsNone(self.tie.winner_id)
+
+    def test_reject_unsupported_knockout_tie_format(self):
+        self.round.tie_format = "INVALID"
+
+        self.create_match(
+            self.barcelona,
+            self.real_madrid,
+            2,
+            0,
+        )
+
+        before = self.database_snapshot()
+
+        with self.assertRaisesMessage(
+            ValueError,
+            "Unsupported knockout tie format.",
+        ):
+            determine_winner(self.tie)
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        self.tie.refresh_from_db()
+
+        self.assertFalse(self.tie.is_completed)
+        self.assertIsNone(self.tie.winner_id)
+
+    def test_invalid_two_legged_combination_has_no_winner(self):
+        from unittest.mock import patch
+
+        self.round.tie_format = "TWO_LEGGED"
+        self.round.save(update_fields=["tie_format"])
+
+        first_leg = self.create_match(
+            self.barcelona,
+            self.real_madrid,
+            2,
+            0,
+            leg=1,
+        )
+
+        second_leg = self.create_match(
+            self.real_madrid,
+            self.barcelona,
+            1,
+            0,
+            leg=2,
+        )
+
+        before = self.database_snapshot()
+
+        original_filter = Match.objects.filter
+
+        # Simulate an invalid fixture combination in memory.
+        # Do not bypass or modify database constraints.
+        second_leg.leg = 1
+
+        def filter_with_invalid_legs(*args, **kwargs):
+            queryset = original_filter(*args, **kwargs)
+
+            if kwargs == {"knockout_tie": self.tie}:
+                from unittest.mock import Mock
+
+                mocked_queryset = Mock()
+                mocked_queryset.order_by.return_value = [
+                    first_leg,
+                    second_leg,
+                ]
+
+                return mocked_queryset
+
+            return queryset
+
+        with patch(
+            "competitions.knockout.Match.objects.filter",
+            side_effect=filter_with_invalid_legs,
+        ):
+            winner = determine_winner(self.tie)
+
+        self.assertIsNone(winner)
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        self.tie.refresh_from_db()
+        second_leg.refresh_from_db()
+
+        self.assertFalse(self.tie.is_completed)
+        self.assertIsNone(self.tie.winner_id)
+        self.assertEqual(second_leg.leg, 2)
+
+
+class KnockoutCompletionConsistencyTests(KnockoutTestBase):
+
+    def database_snapshot(self):
+        return KnockoutWinnerDefensiveValidationTests.database_snapshot(
+            self
+        )
+
+    def test_completed_tie_returns_same_winner_without_mutation(self):
+        from unittest.mock import patch
+
+        self.create_match(
+            self.barcelona,
+            self.real_madrid,
+            2,
+            0,
+        )
+
+        original_winner = complete_knockout_tie(self.tie)
+
+        self.assertEqual(
+            original_winner,
+            self.barcelona,
+        )
+
+        self.tie.refresh_from_db()
+
+        self.assertTrue(self.tie.is_completed)
+        self.assertEqual(
+            self.tie.winner_id,
+            self.barcelona.pk,
+        )
+
+        before = self.database_snapshot()
+
+        with patch.object(
+            KnockoutTie,
+            "save",
+            autospec=True,
+        ) as mocked_save:
+
+            repeated_winner = complete_knockout_tie(
+                self.tie
+            )
+
+            mocked_save.assert_not_called()
+
+        self.assertEqual(
+            repeated_winner,
+            original_winner,
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        self.tie.refresh_from_db()
+
+        self.assertTrue(self.tie.is_completed)
+        self.assertEqual(
+            self.tie.winner_id,
+            self.barcelona.pk,
+        )
+
+    def test_completed_tie_rejects_conflicting_winner(self):
+        self.create_match(
+            self.barcelona,
+            self.real_madrid,
+            2,
+            0,
+        )
+
+        # Simulate inconsistent historical data.
+        KnockoutTie.objects.filter(
+            pk=self.tie.pk
+        ).update(
+            winner=self.real_madrid,
+            is_completed=True,
+        )
+
+        self.tie.refresh_from_db()
+
+        self.assertTrue(self.tie.is_completed)
+        self.assertEqual(
+            self.tie.winner_id,
+            self.real_madrid.pk,
+        )
+
+        self.assertEqual(
+            determine_winner(self.tie),
+            self.barcelona,
+        )
+
+        before = self.database_snapshot()
+
+        with self.assertRaisesMessage(
+            ValueError,
+            "Completed tie has a different recorded winner.",
+        ):
+            complete_knockout_tie(self.tie)
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        self.tie.refresh_from_db()
+
+        self.assertTrue(self.tie.is_completed)
+        self.assertEqual(
+            self.tie.winner_id,
+            self.real_madrid.pk,
+        )
+
+
+class KnockoutProgressionValidationTests(KnockoutTestBase):
+
+    def setUp(self):
+        super().setUp()
+
+        self.next_round = KnockoutRound.objects.create(
+            season=self.season,
+            name="QUARTER_FINAL",
+            order=2,
+            tie_format="TWO_LEGGED",
+        )
+
+        self.kickoff = datetime(
+            2027, 4, 6, 20, 0,
+            tzinfo=timezone.utc,
+        )
+
+        self.arsenal = self.create_club(
+            "Arsenal", "ARS", "London", "Emirates Stadium"
+        )
+
+        self.liverpool = self.create_club(
+            "Liverpool", "LIV", "Liverpool", "Anfield"
+        )
+
+        self.bayern = self.create_club(
+            "Bayern Munich", "BAY", "Munich", "Allianz Arena"
+        )
+
+        self.dortmund = self.create_club(
+            "Borussia Dortmund", "BVB",
+            "Dortmund", "Signal Iduna Park"
+        )
+
+    def create_club(self, name, code, city, stadium):
+        return Club.objects.create(
+            name=name,
+            short_name=code,
+            league=self.league,
+            city=city,
+            stadium_name=stadium,
+        )
+
+    def database_snapshot(self):
+        return KnockoutWinnerDefensiveValidationTests.database_snapshot(
+            self
+        )
+
+    def complete_original_tie(self):
+        self.create_match(
+            self.barcelona,
+            self.real_madrid,
+            2,
+            0,
+        )
+
+        winner = complete_knockout_tie(self.tie)
+
+        self.assertEqual(winner, self.barcelona)
+
+        self.tie.refresh_from_db()
+
+        self.assertTrue(self.tie.is_completed)
+        self.assertEqual(
+            self.tie.winner_id,
+            self.barcelona.pk,
+        )
+
+    def create_completed_tie(self, home, away, winner):
+        return KnockoutTie.objects.create(
+            knockout_round=self.round,
+            home_club=home,
+            away_club=away,
+            winner=winner,
+            is_completed=True,
+        )
+
+    def assert_progression_rejected(self, message):
+        from unittest.mock import patch
+
+        before = self.database_snapshot()
+
+        self.assertFalse(
+            KnockoutTie.objects.filter(
+                knockout_round=self.next_round,
+            ).exists()
+        )
+
+        with patch(
+            "competitions.knockout.generate_knockout_fixtures"
+        ) as mocked_generation:
+
+            with self.assertRaisesMessage(
+                ValueError,
+                message,
+            ):
+                progress_knockout_round(
+                    self.round,
+                    first_kickoff=self.kickoff,
+                )
+
+            mocked_generation.assert_not_called()
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        self.assertFalse(
+            KnockoutTie.objects.filter(
+                knockout_round=self.next_round,
+            ).exists()
+        )
+
+        self.assertFalse(
+            Match.objects.filter(
+                knockout_tie__knockout_round=self.next_round,
+            ).exists()
+        )
+
+    def test_reject_progression_of_empty_round(self):
+        self.tie.delete()
+
+        self.assertFalse(
+            KnockoutTie.objects.filter(
+                knockout_round=self.round,
+            ).exists()
+        )
+
+        self.assert_progression_rejected(
+            "Cannot progress a round without knockout ties."
+        )
+
+    def test_reject_progression_with_invalid_recorded_winner(self):
+        self.complete_original_tie()
+
+        # Simulate inconsistent historical data.
+        KnockoutTie.objects.filter(
+            pk=self.tie.pk,
+        ).update(
+            winner=self.arsenal,
+        )
+
+        self.tie.refresh_from_db()
+
+        self.assertTrue(self.tie.is_completed)
+
+        self.assertNotIn(
+            self.tie.winner_id,
+            (
+                self.tie.home_club_id,
+                self.tie.away_club_id,
+            ),
+        )
+
+        self.create_completed_tie(
+            self.bayern,
+            self.dortmund,
+            self.bayern,
+        )
+
+        self.assert_progression_rejected(
+            "A knockout tie has an invalid winner."
+        )
+
+    def test_reject_duplicate_qualifying_club(self):
+        self.complete_original_tie()
+
+        # Barcelona is incorrectly recorded as qualifying
+        # through two separate ties in the same round.
+        self.create_completed_tie(
+            self.barcelona,
+            self.arsenal,
+            self.barcelona,
+        )
+
+        winners = list(
+            KnockoutTie.objects.filter(
+                knockout_round=self.round,
+            ).values_list("winner_id", flat=True)
+        )
+
+        self.assertEqual(len(winners), 2)
+        self.assertEqual(len(set(winners)), 1)
+
+        self.assert_progression_rejected(
+            "A club cannot qualify more than once from the same round."
+        )
+
+    def test_reject_odd_number_of_qualifying_clubs(self):
+        self.complete_original_tie()
+
+        self.create_completed_tie(
+            self.arsenal,
+            self.liverpool,
+            self.arsenal,
+        )
+
+        self.create_completed_tie(
+            self.bayern,
+            self.dortmund,
+            self.bayern,
+        )
+
+        winners = list(
+            KnockoutTie.objects.filter(
+                knockout_round=self.round,
+            ).values_list("winner_id", flat=True)
+        )
+
+        self.assertEqual(len(winners), 3)
+        self.assertEqual(len(set(winners)), 3)
+
+        self.assert_progression_rejected(
+            "An even number of winners is required."
+        )
+
+
+class KnockoutRoundRetrievalAPITests(KnockoutTestBase):
+
+    def setUp(self):
+        super().setUp()
+
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        User = get_user_model()
+
+        self.client = APIClient()
+
+        self.staff_user = User.objects.create_user(
+            username="round_staff_user",
+            password="TestPassword123!",
+            is_staff=True,
+        )
+
+        self.regular_user = User.objects.create_user(
+            username="round_regular_user",
+            password="TestPassword123!",
+            is_staff=False,
+        )
+
+        self.next_round = KnockoutRound.objects.create(
+            season=self.season,
+            name="QUARTER_FINAL",
+            order=2,
+            tie_format="TWO_LEGGED",
+        )
+
+        self.list_url = reverse(
+            "knockout-round-list"
+        )
+
+        self.detail_url = reverse(
+            "knockout-round-detail",
+            args=[self.round.pk],
+        )
+
+        missing_id = (
+            KnockoutRound.objects.order_by("-pk")
+            .values_list("pk", flat=True)
+            .first() + 1
+        )
+
+        self.missing_url = reverse(
+            "knockout-round-detail",
+            args=[missing_id],
+        )
+
+    def database_snapshot(self):
+        return KnockoutWinnerDefensiveValidationTests.database_snapshot(
+            self
+        )
+
+    def expected_round_data(self, knockout_round):
+        return {
+            "id": knockout_round.pk,
+            "season": knockout_round.season_id,
+            "name": knockout_round.name,
+            "order": knockout_round.order,
+            "tie_format": knockout_round.tie_format,
+        }
+
+    def assert_round_response(self, data, knockout_round):
+        self.assertEqual(
+            dict(data),
+            self.expected_round_data(knockout_round),
+        )
+
+    def assert_rejected_request(self, url, expected_status):
+        before = self.database_snapshot()
+
+        response = self.client.get(url)
+
+        self.assertEqual(
+            response.status_code,
+            expected_status,
+            response.data,
+        )
+
+        self.assertIn("detail", response.data)
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        return response
+
+    def test_staff_user_can_list_knockout_rounds(self):
+        self.client.force_login(self.staff_user)
+
+        before = self.database_snapshot()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data,
+        )
+
+        self.assertEqual(len(response.data), 2)
+
+        self.assertEqual(
+            [item["id"] for item in response.data],
+            [self.round.pk, self.next_round.pk],
+        )
+
+        self.assert_round_response(
+            response.data[0],
+            self.round,
+        )
+
+        self.assert_round_response(
+            response.data[1],
+            self.next_round,
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+    def test_staff_user_can_retrieve_knockout_round(self):
+        self.client.force_login(self.staff_user)
+
+        before = self.database_snapshot()
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data,
+        )
+
+        self.assert_round_response(
+            response.data,
+            self.round,
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+    def test_staff_user_receives_404_for_missing_round(self):
+        self.client.force_login(self.staff_user)
+
+        self.assert_rejected_request(
+            self.missing_url,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_regular_user_cannot_list_knockout_rounds(self):
+        self.client.force_login(self.regular_user)
+
+        self.assert_rejected_request(
+            self.list_url,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_regular_user_cannot_retrieve_knockout_round(self):
+        self.client.force_login(self.regular_user)
+
+        self.assert_rejected_request(
+            self.detail_url,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_unauthenticated_user_cannot_list_knockout_rounds(self):
+        self.assert_rejected_request(
+            self.list_url,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_unauthenticated_user_cannot_retrieve_knockout_round(self):
+        self.assert_rejected_request(
+            self.detail_url,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+
+class KnockoutFixtureGenerationDefensiveTests(KnockoutTestBase):
+
+    def database_snapshot(self):
+        return {
+            "competitions": list(
+                Competition.objects.order_by("pk").values()
+            ),
+            "seasons": list(
+                Season.objects.order_by("pk").values()
+            ),
+            "rounds": list(
+                KnockoutRound.objects.order_by("pk").values()
+            ),
+            "ties": list(
+                KnockoutTie.objects.order_by("pk").values()
+            ),
+            "fixtures": list(
+                Match.objects.order_by("pk").values()
+            ),
+            "clubs": list(
+                Club.objects.order_by("pk").values()
+            ),
+            "leagues": list(
+                League.objects.order_by("pk").values()
+            ),
+            "entries": list(
+                CompetitionEntry.objects.order_by("pk").values()
+            ),
+        }
+
+    def test_reject_unsupported_fixture_generation_format(self):
+        from unittest.mock import patch
+        from django.utils import timezone
+        from competitions.fixture_generation import (
+            generate_knockout_fixtures,
+        )
+
+        kickoff = timezone.now().replace(
+            microsecond=0,
+        )
+
+        self.assertFalse(
+            Match.objects.filter(
+                knockout_tie=self.tie,
+            ).exists()
+        )
+
+        self.assertFalse(self.tie.is_completed)
+        self.assertIsNone(self.tie.winner_id)
+
+        # Deliberately simulate an invalid persisted
+        # knockout round format in the test database.
+        updated = KnockoutRound.objects.filter(
+            pk=self.round.pk,
+        ).update(
+            tie_format="INVALID",
+        )
+
+        self.assertEqual(updated, 1)
+
+        self.round.refresh_from_db()
+
+        self.assertEqual(
+            self.round.tie_format,
+            "INVALID",
+        )
+
+        before = self.database_snapshot()
+
+        with patch.object(
+            Match.objects,
+            "bulk_create",
+            wraps=Match.objects.bulk_create,
+        ) as mocked_bulk_create:
+
+            with self.assertRaisesMessage(
+                ValueError,
+                "Unsupported knockout tie format.",
+            ):
+                generate_knockout_fixtures(
+                    tie=self.tie,
+                    first_kickoff=kickoff,
+                    days_between_legs=7,
+                )
+
+            mocked_bulk_create.assert_not_called()
+
+        self.assertFalse(
+            Match.objects.filter(
+                knockout_tie=self.tie,
+            ).exists()
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+        self.tie.refresh_from_db()
+        self.round.refresh_from_db()
+
+        self.assertFalse(self.tie.is_completed)
+        self.assertIsNone(self.tie.winner_id)
+
+        self.assertEqual(
+            self.round.tie_format,
+            "INVALID",
+        )
+
+
+class KnockoutModelStringRepresentationTests(KnockoutTestBase):
+
+    def test_knockout_round_string_representation(self):
+        knockout_round = KnockoutRound.objects.get(
+            pk=self.round.pk,
+        )
+
+        self.assertEqual(
+            str(knockout_round),
+            "UEFA Champions League - 2026/27 - Round of 16",
+        )
+
+    def test_knockout_tie_string_representation(self):
+        knockout_tie = KnockoutTie.objects.get(
+            pk=self.tie.pk,
+        )
+
+        self.assertEqual(
+            str(knockout_tie),
+            (
+                "Barcelona vs Real Madrid - "
+                "UEFA Champions League - "
+                "2026/27 - Round of 16"
+            ),
+        )

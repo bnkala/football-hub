@@ -1248,3 +1248,342 @@ class GroupStandingsAPITests(GroupTestBase):
         response = self.client.get(url)
 
         self.assertEqual(response.status_code, 404)
+
+
+class CompetitionGroupProtectedDeletionTests(GroupTestBase):
+
+    def setUp(self):
+        super().setUp()
+
+        from rest_framework.test import APIClient
+        from django.urls import reverse
+
+        self.client = APIClient()
+
+        self.detail_url = reverse(
+            "competition-group-detail",
+            kwargs={"pk": self.group_a.pk},
+        )
+
+    def database_snapshot(self):
+        return {
+            "competitions": list(
+                Competition.objects.order_by("pk").values()
+            ),
+            "seasons": list(
+                Season.objects.order_by("pk").values()
+            ),
+            "groups": list(
+                CompetitionGroup.objects.order_by("pk").values()
+            ),
+            "entries": list(
+                CompetitionEntry.objects.order_by("pk").values()
+            ),
+            "clubs": list(
+                Club.objects.order_by("pk").values()
+            ),
+            "leagues": list(
+                League.objects.order_by("pk").values()
+            ),
+            "fixtures": list(
+                Match.objects.order_by("pk").values()
+            ),
+            "knockout_rounds": list(
+                KnockoutRound.objects.order_by("pk").values()
+            ),
+            "knockout_ties": list(
+                KnockoutTie.objects.order_by("pk").values()
+            ),
+        }
+
+    def test_protected_group_deletion_returns_bad_request(self):
+        from unittest.mock import patch
+        from django.db.models.deletion import ProtectedError
+        from rest_framework import status
+
+        # Preserve related data in another group.
+        self.create_entry(
+            self.liverpool,
+            self.group_b,
+        )
+
+        self.create_entry(
+            self.arsenal,
+            self.group_b,
+        )
+
+        self.create_match(
+            self.liverpool,
+            self.arsenal,
+        )
+
+        # The target group must pass the initial entry check.
+        self.assertFalse(
+            self.group_a.entries.exists()
+        )
+
+        before = self.database_snapshot()
+
+        # Simulate a protected relationship detected
+        # during the actual model deletion operation.
+        with patch.object(
+            CompetitionGroup,
+            "delete",
+            autospec=True,
+            side_effect=ProtectedError(
+                "Simulated protected relationship.",
+                [],
+            ),
+        ) as mocked_delete:
+
+            response = self.client.delete(
+                self.detail_url
+            )
+
+            mocked_delete.assert_called_once()
+
+            deleted_instance = (
+                mocked_delete.call_args.args[0]
+            )
+
+            self.assertEqual(
+                deleted_instance.pk,
+                self.group_a.pk,
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+            response.data,
+        )
+
+        self.assertEqual(
+            response.data,
+            {
+                "group": (
+                    "A group cannot be deleted while "
+                    "it has protected relationships."
+                )
+            },
+        )
+
+        self.assertTrue(
+            CompetitionGroup.objects.filter(
+                pk=self.group_a.pk,
+            ).exists()
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+
+class CompetitionFirstGroupValidationTests(GroupTestBase):
+
+    def setUp(self):
+        super().setUp()
+
+        from rest_framework.test import APIClient
+        from django.urls import reverse
+
+        self.client = APIClient()
+        self.list_url = reverse(
+            "competition-group-list"
+        )
+
+        self.new_season = Season.objects.create(
+            competition=self.competition,
+            name="2027/28",
+            start_date=date(2027, 8, 1),
+            end_date=date(2028, 5, 31),
+        )
+
+        self.payload = {
+            "season": self.new_season.pk,
+            "name": "Group A",
+        }
+
+    def database_snapshot(self):
+        return (
+            CompetitionGroupProtectedDeletionTests
+            .database_snapshot(self)
+        )
+
+    def register_participating_clubs(self):
+        for club in (
+            self.liverpool,
+            self.arsenal,
+        ):
+            CompetitionEntry.objects.create(
+                season=self.new_season,
+                club=club,
+            )
+
+    def assert_first_group_created(self):
+        from rest_framework import status
+
+        self.assertFalse(
+            self.new_season.groups.exists()
+        )
+
+        self.assertFalse(
+            Match.objects.filter(
+                season=self.new_season,
+                knockout_tie__isnull=True,
+            ).exists()
+        )
+
+        before = self.database_snapshot()
+
+        response = self.client.post(
+            self.list_url,
+            self.payload.copy(),
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+            response.data,
+        )
+
+        group = CompetitionGroup.objects.get(
+            pk=response.data["id"]
+        )
+
+        self.assertEqual(
+            group.season_id,
+            self.new_season.pk,
+        )
+
+        self.assertEqual(
+            group.name,
+            "Group A",
+        )
+
+        self.assertEqual(
+            response.data,
+            {
+                "id": group.pk,
+                "season": self.new_season.pk,
+                "name": "Group A",
+            },
+        )
+
+        self.assertEqual(
+            self.new_season.groups.count(),
+            1,
+        )
+
+        self.assertFalse(
+            group.entries.exists()
+        )
+
+        after = self.database_snapshot()
+
+        expected_groups = sorted(
+            before["groups"] + [
+                {
+                    "id": group.pk,
+                    "season_id": self.new_season.pk,
+                    "name": "Group A",
+                }
+            ],
+            key=lambda record: record["id"],
+        )
+
+        self.assertEqual(
+            after["groups"],
+            expected_groups,
+        )
+
+        for key in before:
+            if key != "groups":
+                self.assertEqual(
+                    after[key],
+                    before[key],
+                    f"Unexpected changes to {key}",
+                )
+
+        return group
+
+    def test_allow_first_group_without_fixtures(self):
+        self.register_participating_clubs()
+
+        self.assertFalse(
+            Match.objects.filter(
+                season=self.new_season,
+            ).exists()
+        )
+
+        self.assert_first_group_created()
+
+    def test_allow_first_group_with_only_knockout_fixtures(
+        self,
+    ):
+        self.register_participating_clubs()
+
+        knockout_round = KnockoutRound.objects.create(
+            season=self.new_season,
+            name="ROUND_OF_16",
+            order=1,
+            tie_format="SINGLE_LEG",
+        )
+
+        knockout_tie = KnockoutTie.objects.create(
+            knockout_round=knockout_round,
+            home_club=self.liverpool,
+            away_club=self.arsenal,
+        )
+
+        fixture = Match.objects.create(
+            league=None,
+            season=self.new_season,
+            knockout_tie=knockout_tie,
+            home_club=self.liverpool,
+            away_club=self.arsenal,
+            kickoff="2028-02-16T20:00:00Z",
+            status="SCHEDULED",
+            leg=1,
+        )
+
+        self.assertEqual(
+            Match.objects.filter(
+                season=self.new_season,
+            ).count(),
+            1,
+        )
+
+        self.assert_first_group_created()
+
+        fixture.refresh_from_db()
+        knockout_tie.refresh_from_db()
+
+        self.assertEqual(
+            fixture.knockout_tie_id,
+            knockout_tie.pk,
+        )
+
+        self.assertEqual(fixture.leg, 1)
+
+        self.assertFalse(
+            knockout_tie.is_completed
+        )
+
+        self.assertIsNone(
+            knockout_tie.winner_id
+        )
+
+
+class CompetitionGroupStringRepresentationTests(GroupTestBase):
+
+    def test_competition_group_string_representation(self):
+        group = CompetitionGroup.objects.get(
+            pk=self.group_a.pk,
+        )
+
+        self.assertEqual(
+            str(group),
+            "Champions League - 2026/27 - Group A",
+        )

@@ -113,13 +113,51 @@ Check migration consistency:
 
 ### Latest Verified Test Results
 
-Date: 26 November 2026
+Date: 3 December 2026
 
-- Total tests: 87
-- Passed: 87
-- Failed: 0
+| Metric | Result |
+| --- | ---: |
+| Total tests | 1963 |
+| Passed | 1963 |
+| Failed | 0 |
+| Test files | 12 |
+| Test class definitions | 202 |
+| Duplicate test definitions | 0 |
+| Duplicate test IDs | 0 |
+| Statement coverage | 99.10% |
+| Branch coverage | 100.00% |
+| Combined coverage | 99.31% |
+
 - Django system issues: 0
 - Pending model migrations: None
+- Full regression duration: 29.869 seconds
+- Coverage regression duration: 39.424 seconds
+
+The only remaining uncovered module is the unfinished
+automatic club importer.
+
+Core application testing acceptance checks have passed.
+
+The automatic club importer will be completed and tested
+during Milestone 4.
+
+Additional cross-application integrity hardening will be
+scheduled before public deployment.
+
+Passing tests and high code coverage do not eliminate
+the documented data integrity risks.
+
+Remaining Milestone 3 testing activities:
+
+- Authentication and permissions.
+- GitHub Actions continuous integration.
+- Final regression and documentation.
+
+### Backend Documentation
+
+- [Backend Testing and Coverage](docs/backend-testing-and-coverage.md)
+- [Data Integrity Risks](docs/data-integrity-risks.md)
+- [Knockout Tournament Management](docs/knockout-tournaments.md)
 
 ## Development Roadmap
 
@@ -130,7 +168,7 @@ Date: 26 November 2026
 | 3A | Competition management | Completed |
 | 3B | Seasons and club participation | Completed |
 | 3C | Fixtures and match results | Completed |
-| 3D | League and group standings | Implemented - review pending |
+| 3D | League and group standings | Completed |
 | 3E | Knockout tournaments | Implementation complete |
 | 3F | Automated testing | In progress |
 | 4 | Automatic club importing | Started |

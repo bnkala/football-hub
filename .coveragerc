@@ -1,0 +1,20 @@
+[run]
+branch = True
+source =
+    clubs
+    competitions
+    fixtures
+    leagues
+    managers
+    players
+    stadiums
+
+[report]
+precision = 2
+show_missing = True
+omit =
+    */migrations/*
+    */tests.py
+    */test_*.py
+    */admin.py
+    */apps.py

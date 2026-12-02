@@ -8877,3 +8877,19 @@ class StadiumDestinationRaceTests(TransactionTestCase):
         self.assert_unknown_integrity_error(
             "update"
         )
+
+
+class StadiumModelStringRepresentationTests(TestCase):
+
+    def setUp(self):
+        StadiumAPITests.setUp(self)
+
+    def test_stadium_string_representation(self):
+        stadium = Stadium.objects.get(
+            pk=self.stadium.pk,
+        )
+
+        self.assertEqual(
+            str(stadium),
+            "Anfield",
+        )
