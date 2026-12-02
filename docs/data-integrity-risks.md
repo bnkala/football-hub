@@ -1716,3 +1716,880 @@ possible concurrency risk or validation bypass.
 Remaining risks are documented for future review,
 particularly direct ORM validation, bulk operations,
 destination club races and cross-application locking.
+
+---
+
+## Stadium Data Integrity Risks
+
+### STD-001 – Club Cascade Deletion
+
+**Severity:** High
+
+**Status:** Open – Confirmed
+
+**Description:**
+
+The Stadium model maintains a required one-to-one
+relationship with Club using CASCADE deletion.
+
+Deleting an unprotected club permanently deletes its
+associated stadium record.
+
+**Potential impact:**
+
+- Loss of stadium information.
+- Loss of historical capacity and opening-year information.
+- Unintended deletion during club administration.
+- Loss of stadium identity when a club ceases to exist.
+
+**Testing evidence:**
+
+- API club cascade deletion verified.
+- ORM club cascade deletion verified.
+- Bulk club cascade deletion verified.
+- Unrelated stadiums and leagues remain unchanged.
+- Subsequent access to deleted stadiums returns HTTP 404.
+
+**Recommendation:**
+
+Evaluate whether stadium records should be preserved
+independently of club records.
+
+Consider PROTECT, nullable relationships, archival,
+or soft deletion where appropriate.
+
+**Relevant tests:**
+
+- StadiumClubCascadeTests
+- StadiumModelRelationshipTests
+
+
+### STD-002 – Indirect League Cascade Deletion
+
+**Severity:** High
+
+**Status:** Open – Confirmed
+
+**Description:**
+
+Deleting an unprotected league cascades to its clubs.
+Deleting those clubs subsequently deletes their
+associated stadium records.
+
+Relationship chain:
+
+League -> Club -> Stadium
+
+**Potential impact:**
+
+- Multiple stadium records may be deleted through
+  a single league deletion.
+- Historical stadium information may be lost.
+- Accidental league deletion may have a significant
+  downstream impact.
+
+**Testing evidence:**
+
+- API league cascade deletion verified.
+- ORM league cascade deletion verified.
+- Multiple associated stadiums are deleted.
+- Unrelated leagues, clubs and stadiums are preserved.
+- Stadiums reassigned to another league's club survive
+  deletion of their previous league.
+
+**Recommendation:**
+
+Introduce an explicit deletion impact assessment
+before destructive league operations.
+
+Evaluate archival and relationship protection
+strategies across the application.
+
+**Relevant tests:**
+
+- StadiumLeagueCascadeTests
+- StadiumReassignmentTests
+
+
+### STD-003 – Permanent Stadium Deletion
+
+**Severity:** Medium
+
+**Status:** Open – Confirmed
+
+**Description:**
+
+Stadium deletion permanently removes the stadium
+record from the database.
+
+The current Stadium model does not provide soft
+deletion or archival functionality.
+
+**Potential impact:**
+
+- Historical stadium information cannot be retrieved
+  through the existing API after deletion.
+- Accidental deletion may require recovery from backups.
+- Stadium changes cannot be reconstructed from the
+  current record alone.
+
+**Testing evidence:**
+
+- API and ORM stadium deletion verified.
+- Bulk stadium deletion verified.
+- Club and league records remain unchanged.
+- Deleted stadium endpoints return HTTP 404.
+- Replacement stadium creation is supported.
+
+**Recommendation:**
+
+Evaluate soft deletion, archival, audit logging,
+and restoration requirements before introducing
+production data.
+
+**Relevant tests:**
+
+- StadiumDeletionBehaviourTests
+- StadiumCrossApplicationTests
+
+
+### STD-004 – Stadium Assignment History Loss
+
+**Severity:** Medium
+
+**Status:** Open
+
+**Description:**
+
+A stadium may be reassigned from its current club
+to another available club.
+
+The reassignment updates the current club relationship
+without retaining a dedicated assignment history.
+
+**Potential impact:**
+
+- Previous stadium-club associations are not retained
+  by the Stadium model.
+- Historical stadium occupancy cannot be reconstructed
+  from the current relationship.
+- Historical football records may lack accurate
+  stadium context.
+
+**Testing evidence:**
+
+- PATCH and PUT reassignment verified.
+- Stadium identity and unchanged attributes preserved.
+- Previous club reverse relationship removed.
+- Destination club reverse relationship established.
+- Cross-league filtering updated after reassignment.
+
+**Recommendation:**
+
+Consider a historical stadium assignment model with
+effective start and end dates if historical occupancy
+becomes a project requirement.
+
+**Relevant tests:**
+
+- StadiumReassignmentTests
+- StadiumClubValidationTests
+
+
+### STD-005 – Protected Parent Deletion API Error
+
+**Severity:** Medium
+
+**Status:** Open – Confirmed
+
+**Description:**
+
+Deleting clubs or leagues associated with protected
+knockout competition relationships may raise a Django
+ProtectedError.
+
+The current API returns HTTP 500 rather than a
+controlled client-facing conflict response.
+
+**Potential impact:**
+
+- Incorrect HTTP error semantics.
+- Unclear feedback to API consumers.
+- Reduced reliability of administrative workflows.
+- Unnecessary server error monitoring alerts.
+
+**Testing evidence:**
+
+- Protected home club ORM deletion rejected.
+- Protected away club ORM deletion rejected.
+- Protected club API deletion returned HTTP 500.
+- Protected league API deletion returned HTTP 500.
+- All captured application records remained unchanged.
+
+**Recommendation:**
+
+Handle ProtectedError explicitly in the relevant
+club and league deletion endpoints.
+
+Return HTTP 409 Conflict with a structured explanation
+of the protected relationships.
+
+Coordinate remediation with the existing Manager
+protected deletion risk MGR-005.
+
+**Relevant tests:**
+
+- StadiumCrossApplicationTests
+
+
+### STD-006 – Shared Stadium Representation
+
+**Severity:** Medium
+
+**Status:** Open – Architectural decision required
+
+**Description:**
+
+The Stadium model uses a one-to-one relationship
+with Club.
+
+A stadium record can therefore belong to only one
+club at a time.
+
+This does not directly represent situations where
+multiple football clubs share the same physical stadium.
+
+**Potential impact:**
+
+- Shared stadiums may require duplicate records.
+- Stadium capacity and opening-year information may
+  become inconsistent between duplicate records.
+- Historical or temporary stadium sharing cannot be
+  represented through a single stadium record.
+
+**Testing evidence:**
+
+- One-to-one relationship verified.
+- Assignment to an occupied club rejected.
+- Reassignment to an available club supported.
+
+**Recommendation:**
+
+Determine whether shared stadium support is required.
+
+If required, evaluate a separate stadium entity
+and club-stadium assignment model.
+
+Retain the current relationship until the architectural
+decision has been made.
+
+**Relevant tests:**
+
+- StadiumModelRelationshipTests
+- StadiumClubValidationTests
+- StadiumReassignmentTests
+
+
+### STD-007 – Duplicate Stadium Information
+
+**Severity:** Medium
+
+**Status:** Open – Business rule decision required
+
+**Description:**
+
+Stadium names are not globally unique.
+
+Different clubs may have stadium records with
+identical names.
+
+This may represent legitimate stadium naming,
+shared physical stadiums, or accidental duplicates.
+
+**Potential impact:**
+
+- Duplicate physical stadium records.
+- Ambiguous stadium identification.
+- Inconsistent stadium capacity and location data.
+- Difficulties during future automated data importing.
+
+**Testing evidence:**
+
+- Duplicate stadium names across different clubs
+  are accepted by the current API.
+
+**Recommendation:**
+
+Define stadium identity and duplicate detection rules.
+
+Consider external identifiers or normalized
+location-based matching when automated stadium
+importing is introduced.
+
+Do not enforce global stadium name uniqueness without
+confirming the intended business rules.
+
+**Relevant tests:**
+
+- StadiumNameValidationTests
+
+
+### STD-008 – Club and Stadium Information Inconsistency
+
+**Severity:** Medium
+
+**Status:** Open
+
+**Description:**
+
+The Club model stores stadium_name and city attributes.
+
+The Stadium model independently stores name and city
+attributes.
+
+The current implementation does not automatically
+synchronize these values.
+
+**Potential impact:**
+
+- Club stadium names may differ from Stadium names.
+- Club cities may differ from Stadium cities.
+- API consumers may receive inconsistent information.
+- Future data imports may introduce conflicting values.
+
+Some differences may be legitimate, such as a club
+playing in a stadium outside its registered city.
+
+**Testing evidence:**
+
+- Stadium name changes preserve Club attributes.
+- Club name changes preserve Stadium records.
+- Stadium reassignment preserves other application data.
+- Stadium mutations do not automatically update
+  associated Club information.
+
+**Recommendation:**
+
+Define the authoritative source for stadium names
+and location information.
+
+Determine whether Club.stadium_name should remain
+independent, be derived from Stadium, or be removed
+in a future migration.
+
+Do not introduce automatic synchronization until
+the intended domain rules have been established.
+
+**Relevant tests:**
+
+- StadiumModelRelationshipTests
+- StadiumCrossApplicationTests
+
+
+### Stadium Relationship Testing Summary
+
+The Stadium relationship testing stage verifies:
+
+- Required one-to-one club relationships.
+- Forward and reverse relationships.
+- Stadium reassignment.
+- Permanent stadium deletion.
+- Club cascade deletion.
+- Indirect league cascade deletion.
+- Cross-application data preservation.
+- Protected parent deletion behaviour.
+
+Total relationship tests: 70
+
+The current relationship implementation is retained.
+
+Identified risks remain open for future architectural
+decisions or remediation.
+
+Database constraint enforcement, validation consistency,
+bulk write behaviour, transaction handling and concurrent
+operations will be evaluated separately during Stadium
+data integrity and concurrency testing.
+
+
+### STD-009 – Direct ORM Validation Bypass
+
+**Severity:** High
+
+**Status:** Open – Confirmed
+
+**Description:**
+
+The Stadium API applies serializer-level validation
+to stadium names, cities, capacity and opening years.
+
+Direct ORM operations do not automatically execute
+serializer validation or model full_clean().
+
+Consequently, values rejected by the API may still
+be persisted through direct database operations.
+
+**Potential impact:**
+
+- Empty or whitespace-only stadium names and cities.
+- Stadium records with zero capacity.
+- Invalid or future stadium opening years.
+- Inconsistent data between API and non-API operations.
+- Invalid records introduced through administrative
+  scripts or automated data imports.
+
+**Testing evidence:**
+
+- Serializer rejects empty and whitespace-only text.
+- Serializer rejects zero stadium capacity.
+- Serializer rejects zero and future opening years.
+- Direct ORM operations can persist these values.
+- QuerySet.update() can bypass serializer validation.
+- Database constraints continue to reject negative
+  numeric values and invalid club relationships.
+
+**Recommendation:**
+
+Introduce shared domain-level validation for stadium
+creation and modification.
+
+Evaluate appropriate database constraints for minimum
+capacity and minimum opening year.
+
+Ensure administrative scripts and future data
+importing services use validated write operations.
+
+**Relevant tests:**
+
+- StadiumValidationConsistencyTests
+- StadiumDatabaseConstraintTests
+- StadiumCapacityValidationTests
+- StadiumOpeningYearValidationTests
+
+
+### STD-010 – Bulk Operation Validation Bypass
+
+**Severity:** High
+
+**Status:** Open – Confirmed
+
+**Description:**
+
+Django bulk_create(), bulk_update() and QuerySet.update()
+can bypass serializer validation and model validation.
+
+Although database constraints enforce selected integrity
+requirements, they do not enforce every stadium business
+validation rule.
+
+**Potential impact:**
+
+- Large volumes of invalid stadium records.
+- Empty or whitespace-only required text.
+- Zero stadium capacity.
+- Invalid or future opening years.
+- Inconsistent records during automated data importing.
+
+**Testing evidence:**
+
+- Bulk creation accepts empty and whitespace-only text.
+- Bulk creation accepts zero capacity.
+- Bulk creation accepts zero and future opening years.
+- Bulk updates accept invalid text and zero capacity.
+- Bulk updates accept future opening years.
+- Duplicate club assignments are rejected.
+- Invalid foreign key relationships are rejected.
+- Negative capacity and opening years are rejected.
+- Failed multi-batch creation operations roll back.
+
+**Recommendation:**
+
+Introduce validated bulk operation services before
+implementing automated stadium data importing.
+
+Validate all records before persistence and use
+atomic transactions for related bulk operations.
+
+Retain database constraints as the final integrity
+enforcement layer.
+
+**Relevant tests:**
+
+- StadiumBulkOperationTests
+- StadiumValidationConsistencyTests
+- StadiumTransactionTests
+
+
+### STD-011 – Concurrent Duplicate Stadium Assignment
+
+**Severity:** High
+
+**Status:** Mitigated
+
+**Description:**
+
+Concurrent stadium creation or reassignment requests
+may target the same available club.
+
+Multiple requests may pass serializer uniqueness
+validation before another request completes its write.
+
+Previously, competing requests could produce an
+unhandled database integrity error and HTTP 500.
+
+**Potential impact:**
+
+- Incorrect API error responses.
+- Unreliable concurrent stadium creation.
+- Failed stadium reassignment requests.
+- Unnecessary server error monitoring alerts.
+
+The database uniqueness constraint prevents multiple
+stadium records from being assigned to the same club.
+
+**Implemented mitigation:**
+
+- Atomic stadium creation and update transactions.
+- Database uniqueness constraint enforcement.
+- Constraint-specific IntegrityError handling.
+- Controlled HTTP 400 club validation responses.
+- Transaction rollback when assignments fail.
+
+**Testing evidence:**
+
+- Concurrent creation targeting different clubs succeeds.
+- Concurrent creation targeting the same club produces
+  one successful creation and controlled rejection.
+- Three competing creation requests produce one
+  HTTP 201 and two HTTP 400 responses.
+- Deterministic contention after serializer validation
+  is handled correctly.
+- Concurrent reassignment targeting the same club
+  produces one HTTP 200 and one HTTP 400.
+- Unrelated records remain unchanged.
+
+**Recommendation:**
+
+Retain database uniqueness enforcement and targeted
+integrity error handling.
+
+Include concurrent assignment scenarios in future
+integration and regression testing.
+
+**Relevant tests:**
+
+- StadiumConcurrentCreationTests
+- StadiumConcurrentUpdateTests
+- StadiumDatabaseConstraintTests
+
+
+### STD-012 – Concurrent Stadium Lost Updates
+
+**Severity:** High
+
+**Status:** Mitigated
+
+**Description:**
+
+Concurrent stadium update requests may retrieve the
+same existing record before either request completes.
+
+Without coordinated locking, one request may overwrite
+changes made by another request.
+
+Previously identified scenarios included concurrent
+updates to independent fields and simultaneous capacity
+updates and club reassignment.
+
+**Potential impact:**
+
+- Loss of successfully submitted stadium changes.
+- Incorrect stadium capacity information.
+- Inconsistent club assignments.
+- Unreliable concurrent administrative operations.
+
+**Implemented mitigation:**
+
+- Atomic stadium update transactions.
+- Stadium row-level locking using select_for_update().
+- Lock acquisition before retrieving the update target.
+- Constraint-specific integrity error handling.
+- Transaction rollback when updates fail.
+
+**Testing evidence:**
+
+- Concurrent updates to different stadiums succeed.
+- Concurrent updates to independent fields on the
+  same stadium preserve both changes.
+- Concurrent capacity updates and reassignment
+  preserve both successful modifications.
+- Concurrent valid and invalid updates preserve
+  the valid changes.
+- Concurrent reassignment conflicts are rejected.
+
+**Remaining limitations:**
+
+Concurrent updates to the same field retain
+last-write-wins behaviour.
+
+The current implementation does not provide
+optimistic version checking or conflict detection
+for competing changes to the same attribute.
+
+Concurrent PUT operations and every possible
+transaction interleaving have not been verified.
+
+**Recommendation:**
+
+Retain atomic updates and row-level locking.
+
+Evaluate optimistic concurrency control if explicit
+same-field conflict detection becomes a requirement.
+
+**Relevant tests:**
+
+- StadiumConcurrentUpdateTests
+- StadiumTransactionTests
+- StadiumConcurrentDeletionTests
+
+
+### STD-013 – Concurrent Deletion Response Inconsistency
+
+**Severity:** Medium
+
+**Status:** Mitigated
+
+**Description:**
+
+Concurrent deletion requests may retrieve the same
+stadium before the first deletion completes.
+
+Previously, multiple requests could report HTTP 204
+even though only one stadium record was deleted.
+
+**Potential impact:**
+
+- Inconsistent API deletion responses.
+- Incorrect feedback to API consumers.
+- Unreliable concurrent administrative workflows.
+- Potential conflicts between updates and deletions.
+
+**Implemented mitigation:**
+
+- Atomic stadium deletion transactions.
+- Stadium row-level locking for destroy operations.
+- Shared row-locking strategy for update and deletion.
+- Object retrieval within the deletion transaction.
+
+**Testing evidence:**
+
+- Two concurrent deletions of the same stadium now
+  return one HTTP 204 and one HTTP 404.
+- Three concurrent deletions of the same stadium now
+  return one HTTP 204 and two HTTP 404 responses.
+- Concurrent deletion of different stadiums succeeds.
+- Concurrent update and deletion scenarios pass.
+- Concurrent reassignment and deletion scenarios pass.
+- Unrelated stadium, club and league records remain
+  unchanged.
+- Five repeated deletion test runs passed, covering
+  40 successful test executions.
+
+**Recommendation:**
+
+Retain atomic deletion and row-level locking.
+
+Continue testing concurrent update, reassignment
+and deletion operations.
+
+**Relevant tests:**
+
+- StadiumConcurrentDeletionTests
+- StadiumConcurrentUpdateTests
+- StadiumDeletionBehaviourTests
+
+
+### STD-014 – Destination Club Validation Race
+
+**Severity:** High
+
+**Status:** Partially mitigated
+
+**Description:**
+
+A destination club may become unavailable after
+serializer validation but before stadium creation
+or reassignment completes.
+
+Previously, missing destination relationships and
+foreign key integrity failures produced HTTP 500
+responses rather than controlled validation errors.
+
+**Potential impact:**
+
+- Failed stadium creation or reassignment.
+- Incorrect API error responses.
+- Unreliable operations during concurrent club deletion.
+- Potential cross-application transaction conflicts.
+
+**Implemented mitigation:**
+
+- Destination club revalidation immediately before saving.
+- Fresh retrieval of explicitly supplied club relationships.
+- Foreign key constraint-specific IntegrityError handling.
+- Controlled HTTP 400 club validation responses.
+- Atomic creation and update transactions.
+- Rollback of failed stadium operations.
+- Propagation of unexpected integrity errors.
+
+**Testing evidence:**
+
+- Destination deletion during creation returns HTTP 400.
+- Destination deletion during update returns HTTP 400.
+- Foreign key failure during creation returns HTTP 400.
+- Foreign key failure during update returns HTTP 400.
+- Unexpected integrity errors continue to return HTTP 500.
+- Failed operations preserve the captured database state.
+- Five repeated destination race test runs passed,
+  covering 30 successful test executions.
+
+**Remaining limitations:**
+
+Destination Club rows are not explicitly locked.
+
+A residual race window exists between destination
+club revalidation and transaction completion.
+
+The current tests use controlled fault injection
+within the stadium request transaction.
+
+Independently committed concurrent club deletions
+have not been comprehensively verified.
+
+**Recommendation:**
+
+Evaluate coordinated Club and Stadium row locking
+within a consistent cross-application lock order.
+
+Add integration tests involving independently
+committed concurrent club deletion and stadium writes.
+
+Coordinate remediation with PLY-011 and MGR-012.
+
+**Relevant tests:**
+
+- StadiumDestinationRaceTests
+- StadiumConcurrentCreationTests
+- StadiumConcurrentUpdateTests
+- StadiumTransactionTests
+
+
+### STD-015 – Cross-Application Lock Coordination
+
+**Severity:** High
+
+**Status:** Open
+
+**Description:**
+
+Stadium operations use atomic transactions and
+row-level locking to protect selected API operations.
+
+However, Stadium, Club, League, Player, Manager,
+Competition and Fixture operations do not yet share
+a comprehensive transaction and locking strategy.
+
+Individual application protections do not guarantee
+safe behaviour across every related application.
+
+**Potential impact:**
+
+- Cross-application race conditions.
+- Inconsistent parent and child deletion behaviour.
+- Transaction conflicts during stadium reassignment.
+- Potential database deadlocks.
+- Unexpected integrity errors during concurrent writes.
+- Unreliable administrative operations involving
+  multiple related football entities.
+
+**Testing evidence:**
+
+- Stadium-specific concurrency tests pass.
+- Stadium transaction rollback tests pass.
+- Controlled destination race tests pass.
+- Cross-application data preservation tests pass.
+- Protected parent deletion attempts continue to
+  return HTTP 500 while preserving captured records.
+
+These results establish selected application-level
+protections but do not establish comprehensive
+cross-application concurrency safety.
+
+**Recommendation:**
+
+- Establish a consistent cross-application lock order.
+- Review parent and child deletion transactions.
+- Test independently committed concurrent operations.
+- Review club deletion and stadium reassignment races.
+- Evaluate database deadlock handling.
+- Evaluate coordinated service-layer transactions.
+- Resolve protected parent deletion error handling.
+
+Coordinate this work with PLY-012, MGR-013,
+CON-004 and STD-005.
+
+A dedicated cross-application integrity hardening
+stage has been proposed, subject to scope approval.
+
+**Relevant tests:**
+
+- StadiumCrossApplicationTests
+- StadiumDestinationRaceTests
+- StadiumConcurrentCreationTests
+- StadiumConcurrentUpdateTests
+- StadiumConcurrentDeletionTests
+- StadiumTransactionTests
+
+
+### Stadium Integrity Review Conclusion
+
+Stadium data integrity testing confirmed that database
+constraints, atomic transactions, row-level locking,
+destination club revalidation and targeted integrity
+error handling provide improved protection for
+Stadium API operations.
+
+Data integrity test inventory:
+
+| Test category | Tests |
+| --- | ---: |
+| Database constraint enforcement | 20 |
+| Model and serializer validation consistency | 21 |
+| Bulk operation integrity | 20 |
+| Atomic transactions and rollback | 12 |
+| Concurrent creation | 8 |
+| Concurrent updates | 8 |
+| Concurrent deletion | 8 |
+| Destination club race conditions | 6 |
+| Total | 103 |
+
+All 103 data integrity tests passed as part of the
+372-test Stadium application regression.
+
+The implemented protections do not eliminate every
+possible concurrency risk or validation bypass.
+
+Remaining risks include direct ORM validation,
+bulk operation validation, destination club races,
+cross-application locking and protected parent
+deletion error handling.
+
+The existing Stadium model and database schema
+are retained.
+
+Future architectural decisions include shared
+stadium representation, historical stadium
+assignments, duplicate detection, archival and
+the authoritative source of stadium information.
+
+These decisions remain documented for future review.
