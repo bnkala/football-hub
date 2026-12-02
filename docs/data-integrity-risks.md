@@ -1159,3 +1159,560 @@ Version control checkpoint: Pending.
 
 Next application testing stage:
 3F.4.8 - Managers Testing.
+
+
+## Manager Model Relationships and Deletion Behaviour
+
+Review date: 2026-12-02
+
+Milestone: 3F.4.8.7
+
+### MGR-001 - Club Cascading Deletion
+
+- Severity: High
+- Status: Open
+- Component: Managers / Clubs
+
+Description:
+
+The Manager model uses a mandatory OneToOneField
+with CASCADE deletion behaviour.
+
+Deleting an unprotected club permanently deletes
+its associated manager record.
+
+Evidence:
+
+- ORM club deletion cascades to managers.
+- API club deletion cascades to managers.
+- Bulk club deletion cascades to managers.
+- Unrelated managers remain unchanged.
+
+Potential impact:
+
+- Permanent loss of manager information.
+- Loss of managerial appointment information.
+- Reduced historical reporting capabilities.
+
+Recommendation:
+
+Evaluate soft deletion, archival or alternative
+relationship policies before production use.
+
+
+### MGR-002 - Indirect League Cascading Deletion
+
+- Severity: High
+- Status: Open
+- Component: Managers / Clubs / Leagues
+
+Description:
+
+Deleting an unprotected league cascades to its
+associated clubs and indirectly deletes their
+manager records.
+
+Evidence:
+
+- ORM league deletion removes associated managers.
+- API league deletion removes associated managers.
+- Bulk league deletion removes associated managers.
+- Managers belonging to unrelated leagues are preserved.
+
+Potential impact:
+
+- Loss of multiple manager records.
+- Loss of historical managerial information.
+- Large-scale unintended data deletion.
+
+Recommendation:
+
+Review league deletion restrictions, archival
+requirements and dependency validation.
+
+
+### MGR-003 - Permanent Manager Deletion
+
+- Severity: Medium
+- Status: Open
+- Component: Managers
+
+Description:
+
+Manager deletion permanently removes the database
+record without retaining an archived profile.
+
+Evidence:
+
+- ORM manager deletion succeeds.
+- API manager deletion returns HTTP 204.
+- Subsequent retrieval returns HTTP 404.
+- Repeated deletion returns HTTP 404.
+- Associated clubs and unrelated records are preserved.
+
+Potential impact:
+
+- Loss of personal and appointment information.
+- Limited recovery capabilities.
+- Reduced historical reporting.
+
+Recommendation:
+
+Evaluate soft deletion or archival based on
+historical data retention requirements.
+
+
+### MGR-004 - Manager Appointment History
+
+- Severity: Medium
+- Status: Open
+- Component: Managers / Clubs
+
+Description:
+
+The current Manager model represents a manager's
+current club assignment using a OneToOneField.
+
+Reassigning a manager updates the existing club
+relationship without retaining previous appointments.
+
+Evidence:
+
+- Manager reassignment within a league succeeds.
+- Manager reassignment across leagues succeeds.
+- Previous club reverse relationship is removed.
+- The original manager identifier is preserved.
+- Appointment dates are not automatically updated.
+
+Potential impact:
+
+- Previous managerial appointments are unavailable.
+- Historical club management cannot be reconstructed
+  from the current Manager record alone.
+- Appointment dates may require explicit updates.
+
+Recommendation:
+
+Evaluate a separate ManagerAppointment model
+containing manager, club, appointment start date
+and appointment end date.
+
+No appointment history model is introduced during
+the current testing milestone.
+
+
+### MGR-005 - Protected Parent Deletion Error Handling
+
+- Severity: Medium
+- Status: Open - Confirmed
+- Component: Clubs / Leagues / Competitions
+
+Description:
+
+Knockout tie relationships protect referenced clubs
+from deletion through Django's PROTECT behaviour.
+
+The current Club and League API implementations
+return HTTP 500 when protected deletion is attempted.
+
+Evidence:
+
+- Protected home club ORM deletion raises ProtectedError.
+- Protected away club ORM deletion raises ProtectedError.
+- Protected league ORM deletion raises ProtectedError.
+- Protected club API deletion returns HTTP 500.
+- Protected league API deletion returns HTTP 500.
+- Database snapshots confirm that all tested records
+  remain unchanged following rejected deletion.
+
+Potential impact:
+
+- Unexpected server errors.
+- Unclear feedback to API consumers.
+- Poor frontend error handling experience.
+- Misleading application monitoring alerts.
+
+Recommendation:
+
+Implement controlled ProtectedError handling in
+the Club and League API ViewSets.
+
+Return an appropriate client-facing error response,
+preferably HTTP 409 Conflict, with a meaningful
+dependency-related message.
+
+Replace diagnostic tests that accept HTTP 500
+with strict API response assertions after remediation.
+
+Proposed remediation stage:
+
+3F.4.11 - Cross-Application Data Integrity Hardening
+
+This stage remains subject to scope approval.
+
+
+### Manager Relationship Regression Results
+
+| Test category | Tests | Passed | Failed |
+| --- | ---: | ---: | ---: |
+| Forward and reverse relationships | 12 | 12 | 0 |
+| Manager reassignment | 10 | 10 | 0 |
+| Manager deletion | 12 | 12 | 0 |
+| Club cascading deletion | 12 | 12 | 0 |
+| League cascading deletion | 12 | 12 | 0 |
+| Cross-application preservation | 12 | 12 | 0 |
+| Total relationship tests | 70 | 70 | 0 |
+
+Additional verification:
+
+- Relationship regression: 70/70 passed in 0.731s.
+- Manager regression: 257/257 passed in 2.777s.
+- Full backend regression: 1481/1481 passed in 20.866s.
+- Django system check: Passed.
+- Pending migrations: None.
+- Manager migrations: All three applied.
+- Git whitespace validation: Passed.
+
+The existing relationship and deletion policies
+remain unchanged.
+
+Protected deletion tests are diagnostic and verify
+data preservation rather than acceptable HTTP
+error handling.
+
+Concurrent relationship modifications remain
+outside the completed relationship testing scope.
+
+Relationship testing status: Complete with
+documented outstanding risks.
+
+Next stage:
+
+3F.4.8.8 - Manager Data Integrity and Concurrency
+
+
+## Manager Data Integrity and Concurrency Risks
+
+Review date: 2026-12-02
+
+Testing stage: 3F.4.8.8
+
+Application: Managers
+
+Database: PostgreSQL
+
+### Testing Summary
+
+A total of 90 automated data integrity tests were
+executed successfully, covering:
+
+- Database constraint verification: 16 tests.
+- Model and serializer validation consistency: 16 tests.
+- Bulk operation integrity: 16 tests.
+- Transaction atomicity and rollback: 12 tests.
+- Concurrent manager creation: 8 tests.
+- Concurrent updates and reassignment: 8 tests.
+- Concurrent deletion: 8 tests.
+- Destination club race conditions: 6 tests.
+
+All 90 tests passed in the combined regression,
+with an execution time of 4.238 seconds.
+
+### MGR-006 - Direct ORM Validation Bypass
+
+Severity: High
+
+Status: Open
+
+Description:
+
+Manager business validation is primarily implemented
+at the serializer level.
+
+Direct ORM operations can bypass validation for
+required text fields, future birth dates and invalid
+birth and appointment date relationships.
+
+Impact:
+
+Invalid manager information may be introduced through
+management commands, scripts or other database write
+paths that do not invoke serializer validation.
+
+Existing protection:
+
+Database constraints enforce required non-null fields,
+field lengths, club uniqueness and foreign key integrity.
+
+Recommended mitigation:
+
+- Review model-level business validation.
+- Introduce database check constraints where appropriate.
+- Establish consistent validation across write paths.
+- Review administrative and data import operations.
+
+### MGR-007 - Bulk Operation Validation Bypass
+
+Severity: High
+
+Status: Open
+
+Description:
+
+Bulk creation, bulk updates and QuerySet.update()
+operations can bypass serializer and model validation.
+
+Testing confirmed that invalid business attributes
+can be persisted through bulk operations where no
+corresponding database constraint exists.
+
+Impact:
+
+Large volumes of invalid manager data may be introduced
+through future import or administrative processes.
+
+Existing protection:
+
+Database uniqueness, foreign key and non-null
+constraints remain enforced during bulk operations.
+
+Recommended mitigation:
+
+- Validate records before bulk persistence.
+- Introduce dedicated validated import services.
+- Use atomic transactions for bulk operations.
+- Review additional database constraints.
+
+### MGR-008 - Concurrent Duplicate Manager Appointments
+
+Severity: High
+
+Status: Mitigated
+
+Description:
+
+Concurrent creation or reassignment requests may
+attempt to appoint multiple managers to the same club.
+
+Before remediation, conflicting requests could
+produce an unhandled HTTP 500 response.
+
+Implemented mitigation:
+
+- Atomic manager creation and update operations.
+- Existing database uniqueness constraint on club_id.
+- Targeted handling of the club uniqueness violation.
+- Controlled HTTP 400 validation responses.
+
+Verification:
+
+Concurrent creation and reassignment tests confirmed
+that only one conflicting appointment succeeds.
+
+Remaining limitations:
+
+Direct ORM operations remain responsible for handling
+their own database exceptions.
+
+### MGR-009 - Concurrent Manager Lost Updates
+
+Severity: High
+
+Status: Mitigated
+
+Description:
+
+Concurrent updates to different attributes of the
+same manager could overwrite previously saved changes.
+
+Testing reproduced lost first-name and nationality
+updates during overlapping update requests.
+
+Implemented mitigation:
+
+- Atomic PUT and PATCH operations.
+- PostgreSQL row-level locking using select_for_update.
+- Manager record retrieval within the transaction.
+- Validation against the retrieved locked record.
+
+Verification:
+
+Concurrent updates to different attributes and
+concurrent updates combined with club reassignment
+preserved both successful changes.
+
+Remaining limitations:
+
+Concurrent updates to the same attribute retain
+last-write-wins behaviour.
+
+Direct ORM and bulk updates are not protected by
+the Manager API locking implementation.
+
+Concurrent PUT requests require additional verification.
+
+### MGR-010 - Concurrent Appointment Date Validation
+
+Severity: High
+
+Status: Mitigated
+
+Description:
+
+Concurrent changes to date_of_birth and appointed_date
+could independently validate against stale manager data.
+
+Before remediation, conflicting date updates could
+both receive HTTP 200 responses.
+
+Implemented mitigation:
+
+- Atomic update operations.
+- Manager row-level locking before serializer validation.
+- Validation against the latest retrieved manager state.
+
+Verification:
+
+Conflicting concurrent date updates now result in
+one successful update and one HTTP 400 response.
+
+The resulting manager record preserves valid
+birth and appointment date chronology.
+
+Remaining limitations:
+
+Direct ORM and bulk operations may still bypass
+serializer date validation.
+
+### MGR-011 - Concurrent Manager Deletion Inconsistency
+
+Severity: Medium
+
+Status: Mitigated
+
+Description:
+
+Simultaneous deletion requests could retrieve the
+same manager before the first deletion completed.
+
+Multiple requests could incorrectly report HTTP 204
+for the deletion of the same record.
+
+Implemented mitigation:
+
+- Atomic destroy operation.
+- Row-level locking for Manager deletion.
+- Consistent locking between updates and deletions.
+
+Verification:
+
+Two concurrent deletion requests now produce
+HTTP 204 and HTTP 404 responses.
+
+Three concurrent deletion requests produce
+one HTTP 204 and two HTTP 404 responses.
+
+Concurrent update, reassignment and deletion tests
+also passed.
+
+Remaining limitations:
+
+Concurrent cascading deletion from related applications
+has not been fully verified.
+
+### MGR-012 - Destination Club Validation Race
+
+Severity: High
+
+Status: Partially Mitigated
+
+Description:
+
+A destination club may disappear after serializer
+validation but before manager creation or reassignment
+has completed.
+
+Before remediation, the resulting foreign key
+violation could produce an unhandled HTTP 500 response.
+
+Implemented mitigation:
+
+- Destination club revalidation before persistence.
+- Atomic creation and update operations.
+- Targeted foreign key constraint error handling.
+- Controlled HTTP 400 validation responses.
+- Transaction rollback on failed operations.
+
+Verification:
+
+Six controlled failure-injection tests passed,
+including destination club disappearance, foreign
+key violations and unknown integrity errors.
+
+Database snapshots confirmed rollback and preservation
+of the original records.
+
+Remaining limitations:
+
+Destination revalidation reduces but does not eliminate
+the race window.
+
+Independently committed concurrent club deletions
+have not been verified.
+
+Deferred foreign key constraint handling may depend
+on the surrounding transaction boundary.
+
+Constraint-name-based exception handling must be
+reviewed if database constraints change.
+
+### MGR-013 - Cross-Application Lock Coordination
+
+Severity: High
+
+Status: Open
+
+Description:
+
+Manager update and deletion operations use row-level
+locking within the Manager API.
+
+Related Club and League operations do not necessarily
+follow a coordinated locking strategy.
+
+Impact:
+
+Concurrent manager appointments, club deletion,
+league deletion and related application operations
+may introduce inconsistent outcomes, lock contention
+or potential deadlocks.
+
+These outcomes require further verification.
+
+Recommended mitigation:
+
+- Establish a consistent cross-application lock order.
+- Review parent and child deletion transactions.
+- Test independently committed concurrent operations.
+- Verify manager appointment and club deletion races.
+- Review database deadlock handling.
+- Evaluate coordinated service-layer transactions.
+
+A dedicated cross-application integrity hardening
+stage has been proposed, subject to scope approval.
+
+### Manager Integrity Review Conclusion
+
+Manager data integrity testing confirmed that database
+constraints, atomic transactions, row-level locking
+and targeted exception handling provide improved
+protection for Manager API operations.
+
+All 90 data integrity tests passed.
+
+The implemented protections do not eliminate every
+possible concurrency risk or validation bypass.
+
+Remaining risks are documented for future review,
+particularly direct ORM validation, bulk operations,
+destination club races and cross-application locking.
