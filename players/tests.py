@@ -1,7 +1,11 @@
 from django.test import TestCase
 
 from datetime import date
-from rest_framework.test import APIClient
+
+from config.test_helpers import (
+    create_staff_user,
+    staff_api_client,
+)
 from rest_framework import status
 
 from leagues.models import League
@@ -12,7 +16,8 @@ from players.models import Player
 class PlayerAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.staff_user = create_staff_user()
+        self.client = staff_api_client(user=self.staff_user)
         self.league = League.objects.create(name="Premier League", country="England")
         self.club = Club.objects.create(
             name="Manchester United",
@@ -4597,7 +4602,6 @@ class PlayerConcurrentCreationTests(TransactionTestCase):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         from django.db import connections, close_old_connections
-        from rest_framework.test import APIClient
 
         barrier = Barrier(len(payloads), timeout=10)
 
@@ -4605,7 +4609,7 @@ class PlayerConcurrentCreationTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient()
+                client = staff_api_client(user=self.staff_user)
 
                 barrier.wait()
 
@@ -4889,7 +4893,6 @@ class PlayerConcurrentUpdateTests(TransactionTestCase):
         from unittest.mock import patch
         from django.db import connections, close_old_connections
         from django.urls import reverse
-        from rest_framework.test import APIClient
         from players.views import PlayerViewSet
 
         request_barrier = Barrier(len(requests), timeout=10)
@@ -4907,7 +4910,7 @@ class PlayerConcurrentUpdateTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient()
+                client = staff_api_client(user=self.staff_user)
 
                 url = reverse(
                     "player-detail",
@@ -5228,7 +5231,6 @@ class PlayerConcurrentDeletionTests(TransactionTestCase):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         from django.db import connections, close_old_connections
-        from rest_framework.test import APIClient
 
         barrier = Barrier(len(requests), timeout=10)
 
@@ -5236,7 +5238,7 @@ class PlayerConcurrentDeletionTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient()
+                client = staff_api_client(user=self.staff_user)
                 client.raise_request_exception = False
 
                 barrier.wait()

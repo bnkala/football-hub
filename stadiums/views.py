@@ -5,11 +5,14 @@ from rest_framework.exceptions import ValidationError
 from clubs.models import Club
 from leagues.models import League
 
+from config.permissions import IsStaffOrReadOnly
+
 from .models import Stadium
 from .serializers import StadiumSerializer
 
 
 class StadiumViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsStaffOrReadOnly]
     queryset = Stadium.objects.all()
     serializer_class = StadiumSerializer
 

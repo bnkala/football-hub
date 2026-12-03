@@ -3,7 +3,11 @@ from datetime import date
 
 from django.test import TestCase
 from rest_framework import status
-from rest_framework.test import APIClient
+
+from config.test_helpers import (
+    create_staff_user,
+    staff_api_client,
+)
 
 from leagues.models import League
 from clubs.models import Club
@@ -14,7 +18,8 @@ from django.db import transaction
 class ManagerAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.staff_user = create_staff_user()
+        self.client = staff_api_client(user=self.staff_user)
 
         self.league = League.objects.create(
             name="Premier League",
@@ -5292,13 +5297,10 @@ class ManagerCrossApplicationTests(TestCase):
         )
 
     def test_protected_club_api_deletion_preserves_data(self):
-        from rest_framework.test import APIClient
 
         original = self.database_snapshot()
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         response = client.delete(
             f"/api/clubs/{self.club.pk}/"
@@ -5320,13 +5322,10 @@ class ManagerCrossApplicationTests(TestCase):
         )
 
     def test_protected_league_api_deletion_preserves_data(self):
-        from rest_framework.test import APIClient
 
         original = self.database_snapshot()
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         response = client.delete(
             f"/api/leagues/{self.league.pk}/"
@@ -6763,7 +6762,6 @@ class ManagerConcurrentCreationTests(TransactionTestCase):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         from django.db import close_old_connections, connections
-        from rest_framework.test import APIClient
 
         barrier = Barrier(len(payloads))
 
@@ -6771,8 +6769,9 @@ class ManagerConcurrentCreationTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
-                    raise_request_exception=False
+                client = staff_api_client(
+                    user=self.staff_user,
+                    raise_request_exception=False,
                 )
 
                 barrier.wait(timeout=15)
@@ -7119,7 +7118,6 @@ class ManagerConcurrentUpdateTests(TransactionTestCase):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         from django.db import close_old_connections, connections
-        from rest_framework.test import APIClient
 
         barrier = Barrier(len(requests))
 
@@ -7127,8 +7125,9 @@ class ManagerConcurrentUpdateTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
-                    raise_request_exception=False
+                client = staff_api_client(
+                    user=self.staff_user,
+                    raise_request_exception=False,
                 )
 
                 barrier.wait(timeout=15)
@@ -7485,7 +7484,6 @@ class ManagerConcurrentDeletionTests(TransactionTestCase):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         from django.db import close_old_connections, connections
-        from rest_framework.test import APIClient
 
         barrier = Barrier(len(requests))
 
@@ -7493,8 +7491,9 @@ class ManagerConcurrentDeletionTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
-                    raise_request_exception=False
+                client = staff_api_client(
+                    user=self.staff_user,
+                    raise_request_exception=False,
                 )
 
                 barrier.wait(timeout=15)
@@ -7847,11 +7846,8 @@ class ManagerDestinationRaceTests(TransactionTestCase):
         )
 
     def execute_request(self, action):
-        from rest_framework.test import APIClient
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         if action == "create":
             return client.post(

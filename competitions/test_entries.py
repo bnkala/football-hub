@@ -4,7 +4,11 @@ from django.test import TestCase
 from django.urls import reverse
 
 from rest_framework import status
-from rest_framework.test import APIClient
+
+from config.test_helpers import (
+    create_staff_user,
+    staff_api_client,
+)
 
 from leagues.models import League
 from clubs.models import Club
@@ -18,7 +22,8 @@ from competitions.models import (
 class CompetitionEntryAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.staff_user = create_staff_user()
+        self.client = staff_api_client(user=self.staff_user)
 
         self.league = League.objects.create(
             name="Premier League",
@@ -1013,7 +1018,8 @@ class CompetitionEntryFilterValidationAPITests(TestCase):
     def setUp(self):
         CompetitionEntryAPITests.setUp(self)
 
-        self.client = APIClient(
+        self.client = staff_api_client(
+            user=self.staff_user,
             raise_request_exception=False,
         )
 
@@ -1351,7 +1357,8 @@ class CompetitionEntryReassignmentAPITests(TestCase):
     def setUp(self):
         CompetitionEntryAPITests.setUp(self)
 
-        self.client = APIClient(
+        self.client = staff_api_client(
+            user=self.staff_user,
             raise_request_exception=False,
         )
 
@@ -2174,7 +2181,8 @@ class CompetitionEntryIntegrityAPITests(TestCase):
     def setUp(self):
         CompetitionEntryAPITests.setUp(self)
 
-        self.client = APIClient(
+        self.client = staff_api_client(
+            user=self.staff_user,
             raise_request_exception=False,
         )
 
@@ -2360,7 +2368,8 @@ class CompetitionEntryCreationConcurrencyTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
+                client = staff_api_client(
+                    user=self.staff_user,
                     raise_request_exception=False,
                 )
 
@@ -2549,7 +2558,8 @@ class CompetitionEntryUpdateConcurrencyTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
+                client = staff_api_client(
+                    user=self.staff_user,
                     raise_request_exception=False,
                 )
 

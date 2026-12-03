@@ -1,5 +1,7 @@
 from django.shortcuts import render
 from rest_framework import viewsets
+from config.permissions import IsStaffOrReadOnly
+
 from .models import Match
 from .serializers import MatchSerializer
 from django.db import transaction, IntegrityError
@@ -8,7 +10,9 @@ from rest_framework.exceptions import ValidationError, NotFound
 from competitions.knockout import complete_knockout_tie
 # Create your views here.
 
+
 class MatchViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsStaffOrReadOnly]
     queryset = Match.objects.all().order_by("-kickoff")
     serializer_class = MatchSerializer
 

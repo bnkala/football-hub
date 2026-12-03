@@ -810,6 +810,8 @@ class GroupStandingsFilteringTests(GroupTestBase):
 
 
 from rest_framework.test import APIClient
+
+from config.test_helpers import staff_api_client
 from django.urls import reverse
 
 
@@ -817,7 +819,7 @@ class CompetitionGroupAPITests(GroupTestBase):
 
     def setUp(self):
         super().setUp()
-        self.client = APIClient()
+        self.client = staff_api_client()
         self.list_url = reverse("competition-group-list")
 
     def detail_url(self, group):
@@ -915,7 +917,7 @@ class CompetitionGroupValidationAPITests(GroupTestBase):
 
     def setUp(self):
         super().setUp()
-        self.client = APIClient()
+        self.client = staff_api_client()
         self.list_url = reverse("competition-group-list")
 
     def detail_url(self, group):
@@ -1255,10 +1257,9 @@ class CompetitionGroupProtectedDeletionTests(GroupTestBase):
     def setUp(self):
         super().setUp()
 
-        from rest_framework.test import APIClient
         from django.urls import reverse
 
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.detail_url = reverse(
             "competition-group-detail",
@@ -1384,10 +1385,9 @@ class CompetitionFirstGroupValidationTests(GroupTestBase):
     def setUp(self):
         super().setUp()
 
-        from rest_framework.test import APIClient
         from django.urls import reverse
 
-        self.client = APIClient()
+        self.client = staff_api_client()
         self.list_url = reverse(
             "competition-group-list"
         )

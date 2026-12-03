@@ -5,13 +5,18 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from config.test_helpers import (
+    create_staff_user,
+    staff_api_client,
+)
+
 from .models import Competition, Season
 
 
 class SeasonAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.competition = Competition.objects.create(
             name="Premier League",
@@ -243,7 +248,7 @@ class SeasonAPITests(TestCase):
 class SeasonValidationAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.competition = Competition.objects.create(
             name="Premier League",
@@ -507,7 +512,7 @@ class SeasonValidationAPITests(TestCase):
 class SeasonDateValidationAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.competition = Competition.objects.create(
             name="Premier League",
@@ -735,7 +740,7 @@ class SeasonDateValidationAPITests(TestCase):
 class SeasonCurrentValidationAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.competition = Competition.objects.create(
             name="Premier League",
@@ -1328,7 +1333,7 @@ class SeasonIntegrityErrorAPITests(TestCase):
             is_current=False,
         )
 
-        self.client = APIClient()
+        self.client = staff_api_client()
         self.list_url = reverse("season-list")
 
         self.detail_url = reverse(
@@ -1479,6 +1484,8 @@ class SeasonIntegrityErrorAPITests(TestCase):
 class SeasonConcurrencyAPITests(TransactionTestCase):
 
     def setUp(self):
+        self.staff_user = create_staff_user()
+
         self.competition = Competition.objects.create(
             name="Premier League",
             competition_type="LEAGUE",
@@ -1520,7 +1527,7 @@ class SeasonConcurrencyAPITests(TransactionTestCase):
 
             try:
                 method, url, payload = request
-                client = APIClient()
+                client = staff_api_client(user=self.staff_user)
 
                 response = getattr(client, method)(
                     url,
@@ -1817,7 +1824,7 @@ class SeasonDateConstraintTests(TestCase):
 class SeasonDateIntegrityErrorAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.competition = Competition.objects.create(
             name="Premier League",
@@ -2529,7 +2536,7 @@ class SeasonDeletionAPITests(TestCase):
     def setUp(self):
         SeasonDeletionTests.setUp(self)
 
-        self.client = APIClient()
+        self.client = staff_api_client()
         self.client.raise_request_exception = False
 
         self.season_url = reverse(
