@@ -1504,6 +1504,85 @@ readiness requirements remain documented.
 
 Final documentation validation is completed.
 Acceptance criteria verification, staged-content security verification,
-Git commit and pull request closure remain pending.
+Git commit and pull request closure are completed.
 
-Substage 3F.5.10 remains in progress.
+Substage 3F.5.10 is completed.
+
+
+## Appendix E – Final Milestone 3 Review
+
+### E.1 Final Regression Baseline
+
+Review date: 3 December 2026
+
+| Metric | Result |
+|---|---|
+| Automated tests | 2140 |
+| Tests passed | 2140 |
+| Failed tests | 0 |
+| Permanent security tests | 177 |
+| Unauthorized operation scenarios | 140 |
+| Measured statements | 1195 |
+| Covered statements | 1185 |
+| Missed statements | 10 |
+| Statement coverage | 99.16% |
+| Measured branches | 342 |
+| Branch coverage | 100% |
+| Combined coverage | 99.35% |
+| CI coverage threshold | 95% |
+| Successful CI executions | 4/4 |
+| Authentication acceptance criteria | 18/18 |
+| Django system checks | Passed |
+| Migration consistency | Passed |
+| Dependency consistency | Passed |
+
+The initial GitHub Actions execution reproduced
+the local regression and coverage baseline.
+
+Existing CI evidence was reused for this review.
+No additional manual full regression was performed.
+
+### E.2 Outstanding Technical Debt
+
+| Requirement | Status |
+|---|---|
+| Protected club and league deletion HTTP 500 responses | Open |
+| Cross-application data integrity hardening | Open |
+| Direct ORM and bulk-operation validation bypasses | Open |
+| Historical credential exposure | Outstanding |
+| Historical coverage archive discrepancy | Unresolved |
+| Comprehensive CSRF testing | Pending |
+| Concurrent refresh token reuse testing | Pending |
+| API throttling and pagination | Pending |
+| API discovery root access policy | Pending decision |
+| Required CI status checks and branch protection | Unverified |
+| Production security configuration | Pending |
+| CI action deprecation warnings | Outstanding |
+| Automatic club importing and associated coverage | Deferred |
+
+Detailed integrity risks remain documented in
+data-integrity-risks.md.
+
+These requirements are not considered resolved
+by the successful regression and CI results.
+
+### E.3 Final Git Checkpoints
+
+| Milestone | Pull request | Merge commit | Status |
+|---|---|---|---|
+| 3F.5 Authentication and permissions | #1 | 5f5f2d1 | Completed |
+| 3F.6 Continuous integration | #2 | 147a89d | Completed |
+| 3F.7 Final regression and documentation | Pending | Pending | In progress |
+
+### E.4 Milestone Closure
+
+Final regression reconciliation, documentation
+consolidation and technical debt review are completed.
+
+Final pull request validation, merge and repository
+synchronisation remain pending.
+
+Milestone 3 will be formally closed after the final
+Git checkpoint is verified.
+
+The backend is not yet considered production-ready.

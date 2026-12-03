@@ -95,4 +95,27 @@ The workflow uses read-only repository permissions.
 Initial workflow implementation and execution are successful.
 
 Pull request validation, merge and final repository
-synchronisation remain pending.
+synchronisation are completed.
+
+## 9. Final CI Validation
+
+| Workflow run | Trigger | Result |
+|---|---|---|
+| 1 | Initial workflow implementation | Passed |
+| 2 | Documentation update | Passed |
+| 3 | Pull request #2 | Passed |
+| 4 | Merge into main | Passed |
+
+All four workflow executions completed successfully.
+
+- Implementation commit: ad8ad62
+- Documentation commit: 21e6192
+- Pull request: #2
+- Merge commit: 147a89d
+- Post-merge CI duration: 2 minutes 23 seconds
+- Repository synchronisation: Completed
+- Completion date: 3 December 2026
+- Milestone 3F.6: Completed
+
+Required status checks through branch protection
+remain unverified.
