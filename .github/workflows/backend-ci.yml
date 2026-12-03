@@ -1,0 +1,107 @@
+name: Football Hub Backend CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    name: Backend Checks and Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: football_hub_ci
+          POSTGRES_USER: football_hub_ci
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U football_hub_ci -d football_hub_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_NAME: football_hub_ci
+      DB_USER: football_hub_ci
+      DB_PASSWORD: ci-test-password
+      DB_HOST: localhost
+      DB_PORT: "5432"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Generate temporary signing keys
+        run: |
+          python - <<'PY'
+          import os
+          import secrets
+
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              for key in ("DJANGO_SECRET_KEY", "JWT_SIGNING_KEY"):
+                  value = secrets.token_hex(64)
+                  print(f"::add-mask::{value}")
+                  env.write(f"{key}={value}\n")
+          PY
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
+      - name: Run Django system checks
+        run: python manage.py check
+
+      - name: Verify migration consistency
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Apply database migrations
+        run: python manage.py migrate --noinput
+
+      - name: Run backend regression tests
+        run: coverage run manage.py test --verbosity=1
+
+      - name: Generate coverage reports
+        run: |
+          coverage xml
+          coverage json
+          coverage html
+
+      - name: Enforce minimum coverage
+        run: coverage report --fail-under=95
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: |
+            coverage.xml
+            coverage.json
+            htmlcov/
+          retention-days: 14
+          if-no-files-found: warn
