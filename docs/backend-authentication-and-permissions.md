@@ -2208,18 +2208,18 @@ remains documented and unresolved.
 | 3F.5.7 | Authorization testing | Completed |
 | 3F.5.8 | Unauthorized operation and data integrity testing | Completed |
 | 3F.5.9 | Full regression and coverage verification | Completed |
-| 3F.5.10 | Documentation and Git checkpoint | In progress |
+| 3F.5.10 | Documentation and Git checkpoint | Completed |
 
 Feature branch: feature/authentication-permissions.
 
-Final Git checkpoint: Pending.
+Final Git checkpoint: Completed.
 
 Authentication and permission implementation, testing,
 regression and coverage verification are completed.
 
 Final documentation review is completed.
 Acceptance criteria verification and the Git checkpoint
-remain pending under substage 3F.5.10.
+are completed.
 
 ### 14.1 Final Documentation and Git Review Progress
 
@@ -2233,8 +2233,8 @@ remain pending under substage 3F.5.10.
 | Documentation consistency and technical debt review | Completed |
 | Final acceptance criteria verification | Completed |
 | Git staging and pre-commit verification | Completed |
-| Git commit and remote branch verification | Pending |
-| Pull request, merge and formal milestone closure | Pending |
+| Git commit and remote branch verification | Completed |
+| Pull request, merge and formal milestone closure | Completed |
 
 The final verified post-remediation backend baseline
 consists of 2140 passing automated tests, 99.16%
@@ -2248,12 +2248,10 @@ Historical credential exposure, outstanding data
 integrity risks and production readiness requirements
 remain documented.
 
-The current feature branch has not yet been committed,
-pushed or merged as part of this substage.
+The feature branch was committed, pushed and merged
+through pull request #1.
 
-Formal completion of substage 3F.5.10 remains
-subject to final acceptance criteria verification
-and the Git checkpoint.
+Substage 3F.5.10 is formally completed.
 
 ### 14.2 Final Acceptance Criteria Review
 
@@ -2280,4 +2278,14 @@ documented outstanding requirements.
 
 The final acceptance review is complete.
 Git staging, staged-content security verification,
-commit and merge remain pending.
+commit and merge are completed.
+
+### 14.3 Final Git Checkpoint
+
+- Completion date: 3 December 2026
+- Implementation commit: f0b65cf
+- Pull request: #1
+- Merge commit: 5f5f2d1
+- Acceptance criteria: 18/18 verified
+- Repository synchronisation: Completed
+- Milestone 3F.5: Completed
