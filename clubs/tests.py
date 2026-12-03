@@ -3,6 +3,8 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from config.test_helpers import staff_api_client
+
 from leagues.models import League
 from .models import Club
 
@@ -10,7 +12,7 @@ from .models import Club
 class ClubAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.premier_league = League.objects.create(
             name="Premier League",
@@ -199,7 +201,7 @@ class ClubAPITests(TestCase):
 class ClubValidationAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
         self.list_url = reverse("club-list")
 
         self.premier_league = League.objects.create(
@@ -502,7 +504,7 @@ class ClubModelTests(TestCase):
         self.assertEqual(Club.objects.count(), 1)
 
     def test_club_league_reassignment(self):
-        client = APIClient()
+        client = staff_api_client()
 
         url = reverse(
             "club-detail",

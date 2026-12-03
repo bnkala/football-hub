@@ -20,6 +20,11 @@ from competitions.knockout import (
 )
 
 from rest_framework.test import APIClient
+
+from config.test_helpers import (
+    create_staff_user,
+    staff_api_client,
+)
 from rest_framework import status
 from competitions.models import CompetitionEntry
 
@@ -186,7 +191,7 @@ class KnockoutAPITests(KnockoutTestBase):
     def setUp(self):
         super().setUp()
 
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         CompetitionEntry.objects.create(
             season=self.season,
@@ -600,9 +605,9 @@ class KnockoutProgressionAPITests(KnockoutTestBase):
             f"/api/knockout-rounds/{self.round.id}/progress/"
         )
 
-        self.assertIn(
+        self.assertEqual(
             response.status_code,
-            [401, 403],
+            401,
         )
 
         # Verify no new knockout ties were created.
@@ -1406,7 +1411,7 @@ class KnockoutAPIProtectionTests(KnockoutTestBase):
     def setUp(self):
         super().setUp()
 
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         for club in (self.barcelona, self.real_madrid):
             CompetitionEntry.objects.get_or_create(
@@ -1595,6 +1600,8 @@ class KnockoutAPIProtectionTests(KnockoutTestBase):
 class KnockoutAPIConcurrencyTests(TransactionTestCase):
 
     def setUp(self):
+        self.staff_user = create_staff_user()
+
         from datetime import date
 
         league = League.objects.create(
@@ -1676,7 +1683,7 @@ class KnockoutAPIConcurrencyTests(TransactionTestCase):
 
         def create_fixture():
             try:
-                client = APIClient()
+                client = staff_api_client(user=self.staff_user)
 
                 response = client.post(
                     "/api/fixtures/",
@@ -1730,7 +1737,7 @@ class KnockoutAPIConcurrencyTests(TransactionTestCase):
         from unittest.mock import patch
         from fixtures.views import MatchViewSet
 
-        response = APIClient().post(
+        response = staff_api_client(user=self.staff_user).post(
             "/api/fixtures/",
             self.payload,
             format="json",
@@ -1753,7 +1760,7 @@ class KnockoutAPIConcurrencyTests(TransactionTestCase):
 
         def submit_result(home_score, away_score):
             try:
-                client = APIClient()
+                client = staff_api_client(user=self.staff_user)
 
                 response = client.patch(
                     f"/api/fixtures/{match_id}/",
@@ -1843,7 +1850,7 @@ class KnockoutAPIConcurrencyTests(TransactionTestCase):
         from unittest.mock import patch
         from fixtures.views import MatchViewSet
 
-        response = APIClient().post(
+        response = staff_api_client(user=self.staff_user).post(
             "/api/fixtures/",
             self.payload,
             format="json",
@@ -1872,7 +1879,7 @@ class KnockoutAPIConcurrencyTests(TransactionTestCase):
 
         def update_fixture():
             try:
-                response = APIClient().patch(
+                response = staff_api_client(user=self.staff_user).patch(
                     f"/api/fixtures/{match_id}/",
                     {
                         "status": "FINISHED",
@@ -1889,7 +1896,7 @@ class KnockoutAPIConcurrencyTests(TransactionTestCase):
 
         def delete_fixture():
             try:
-                response = APIClient().delete(
+                response = staff_api_client(user=self.staff_user).delete(
                     f"/api/fixtures/{match_id}/"
                 )
 
@@ -3525,33 +3532,73 @@ class KnockoutRoundRetrievalAPITests(KnockoutTestBase):
             status.HTTP_404_NOT_FOUND,
         )
 
-    def test_regular_user_cannot_list_knockout_rounds(self):
+    def assert_public_round_list(self):
+        before = self.database_snapshot()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data,
+        )
+
+        self.assertEqual(len(response.data), 2)
+
+        self.assertEqual(
+            [item["id"] for item in response.data],
+            [self.round.pk, self.next_round.pk],
+        )
+
+        self.assert_round_response(
+            response.data[0],
+            self.round,
+        )
+
+        self.assert_round_response(
+            response.data[1],
+            self.next_round,
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+    def assert_public_round_detail(self):
+        before = self.database_snapshot()
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data,
+        )
+
+        self.assert_round_response(
+            response.data,
+            self.round,
+        )
+
+        self.assertEqual(
+            self.database_snapshot(),
+            before,
+        )
+
+    def test_regular_user_can_list_knockout_rounds(self):
         self.client.force_login(self.regular_user)
+        self.assert_public_round_list()
 
-        self.assert_rejected_request(
-            self.list_url,
-            status.HTTP_403_FORBIDDEN,
-        )
-
-    def test_regular_user_cannot_retrieve_knockout_round(self):
+    def test_regular_user_can_retrieve_knockout_round(self):
         self.client.force_login(self.regular_user)
+        self.assert_public_round_detail()
 
-        self.assert_rejected_request(
-            self.detail_url,
-            status.HTTP_403_FORBIDDEN,
-        )
+    def test_unauthenticated_user_can_list_knockout_rounds(self):
+        self.assert_public_round_list()
 
-    def test_unauthenticated_user_cannot_list_knockout_rounds(self):
-        self.assert_rejected_request(
-            self.list_url,
-            status.HTTP_403_FORBIDDEN,
-        )
-
-    def test_unauthenticated_user_cannot_retrieve_knockout_round(self):
-        self.assert_rejected_request(
-            self.detail_url,
-            status.HTTP_403_FORBIDDEN,
-        )
+    def test_unauthenticated_user_can_retrieve_knockout_round(self):
+        self.assert_public_round_detail()
 
 
 class KnockoutFixtureGenerationDefensiveTests(KnockoutTestBase):

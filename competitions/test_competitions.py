@@ -3,13 +3,15 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from config.test_helpers import staff_api_client
+
 from .models import Competition
 
 
 class CompetitionAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.premier_league = Competition.objects.create(
             name="Premier League",
@@ -200,7 +202,7 @@ class CompetitionAPITests(TestCase):
 class CompetitionValidationAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = staff_api_client()
 
         self.competition = Competition.objects.create(
             name="Premier League",

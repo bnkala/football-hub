@@ -96,5 +96,6 @@ router.register(
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/auth/', include('config.authentication_urls')),
     path('api/', include(router.urls)),
 ]

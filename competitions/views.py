@@ -1,5 +1,7 @@
 from django.shortcuts import render
 from rest_framework import viewsets
+from config.permissions import IsStaffOrReadOnly
+
 from .models import Competition, Season, CompetitionEntry, CompetitionGroup
 from .serializers import CompetitionSerializer, SeasonSerializer, CompetitionEntrySerializer, KnockoutProgressionSerializer, CompetitionGroupSerializer
 from rest_framework.decorators import action
@@ -18,7 +20,9 @@ from fixtures.models import Match
 from .models import KnockoutTie
 # Create your views here.
 
+
 class CompetitionViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsStaffOrReadOnly]
     queryset = Competition.objects.all()
     serializer_class = CompetitionSerializer
 
@@ -54,6 +58,7 @@ class CompetitionViewSet(viewsets.ModelViewSet):
 
 
 class SeasonViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsStaffOrReadOnly]
     queryset = Season.objects.all().order_by("-start_date")
     serializer_class = SeasonSerializer
 
@@ -194,6 +199,7 @@ class SeasonViewSet(viewsets.ModelViewSet):
 
 
 class CompetitionEntryViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsStaffOrReadOnly]
     queryset = CompetitionEntry.objects.all()
     serializer_class = CompetitionEntrySerializer
 
@@ -302,7 +308,7 @@ class CompetitionEntryViewSet(viewsets.ModelViewSet):
 
 class KnockoutRoundViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = KnockoutRound.objects.all()
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsStaffOrReadOnly]
 
     def get_serializer_class(self):
         from rest_framework import serializers
@@ -318,6 +324,7 @@ class KnockoutRoundViewSet(viewsets.ReadOnlyModelViewSet):
         detail=True,
         methods=["post"],
         url_path="progress",
+        permission_classes=[IsAdminUser],
     )
     def progress(self, request, pk=None):
         knockout_round = self.get_object()
@@ -362,6 +369,7 @@ class KnockoutRoundViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
 class CompetitionGroupViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsStaffOrReadOnly]
     queryset = CompetitionGroup.objects.all().order_by(
         "season_id", "name"
     )

@@ -16,6 +16,22 @@ class SeasonSerializer(serializers.ModelSerializer):
         model = Season
         fields = "__all__"
 
+    def get_validators(self):
+        from rest_framework.validators import UniqueTogetherValidator
+
+        # Preserve custom field-specific current-season validation.
+        # The database constraint remains the final integrity safeguard.
+        return [
+            validator
+            for validator in super().get_validators()
+            if not (
+                isinstance(validator, UniqueTogetherValidator)
+                and tuple(validator.fields) == ("competition",)
+                and getattr(validator, "condition", None)
+                == Q(is_current=True)
+            )
+        ]
+
     def validate(self, attrs):
         instance = self.instance
 

@@ -9,7 +9,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from rest_framework import status
-from rest_framework.test import APIClient
+
+from config.test_helpers import (
+    create_staff_user,
+    staff_api_client,
+)
 
 from leagues.models import League
 from clubs.models import Club
@@ -24,7 +28,8 @@ from fixtures.models import Match
 class FixtureAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.staff_user = create_staff_user()
+        self.client = staff_api_client(user=self.staff_user)
 
         self.league = League.objects.create(
             name="Premier League",
@@ -3249,7 +3254,8 @@ class FixtureFilterValidationTests(TestCase):
     def setUp(self):
         FixtureFilteringTests.setUp(self)
 
-        self.client = APIClient(
+        self.client = staff_api_client(
+            user=self.staff_user,
             raise_request_exception=False,
         )
 
@@ -3717,7 +3723,8 @@ class KnockoutFixtureCreationTests(TestCase):
 
         KnockoutTestBase.setUp(self)
 
-        self.client = APIClient()
+        self.staff_user = create_staff_user()
+        self.client = staff_api_client(user=self.staff_user)
         self.list_url = reverse("fixture-list")
 
         for club in (self.barcelona, self.real_madrid):
@@ -8366,7 +8373,7 @@ class FixtureConcurrentCreationTests(TransactionTestCase):
 
         def create_fixture(payload):
             try:
-                response = APIClient().post(
+                response = staff_api_client(user=self.staff_user).post(
                     self.list_url,
                     payload.copy(),
                     format="json",
@@ -8771,7 +8778,7 @@ class FixtureConcurrentUpdateTests(TransactionTestCase):
 
         def update_fixture(url, payload):
             try:
-                response = APIClient().patch(
+                response = staff_api_client(user=self.staff_user).patch(
                     url,
                     payload.copy(),
                     format="json",
@@ -9187,7 +9194,7 @@ class FixtureConcurrentDeletionTests(TransactionTestCase):
             method, url, payload = operation
 
             try:
-                client = APIClient()
+                client = staff_api_client(user=self.staff_user)
 
                 if method == "delete":
                     response = client.delete(url)
@@ -9570,9 +9577,7 @@ class FixtureKnockoutTieRaceTests(TransactionTestCase):
                 argument,
             )
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         with patch.object(
             MatchViewSet,
@@ -9736,7 +9741,7 @@ class FixtureCompetitionEntryRaceTests(TransactionTestCase):
             view,
             serializer,
         ):
-            deletion_client = APIClient()
+            deletion_client = staff_api_client(user=self.staff_user)
 
             deletion_response = deletion_client.delete(
                 entry_url
@@ -9763,9 +9768,7 @@ class FixtureCompetitionEntryRaceTests(TransactionTestCase):
                 serializer,
             )
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         with patch.object(
             MatchViewSet,
@@ -9885,7 +9888,7 @@ class FixtureCompetitionEntryReassignmentRaceTests(
             view,
             serializer,
         ):
-            entry_client = APIClient()
+            entry_client = staff_api_client(user=self.staff_user)
 
             update_response = entry_client.patch(
                 entry_url,
@@ -10115,9 +10118,7 @@ class FixtureKnockoutParticipantRaceTests(
                 serializer,
             )
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         with patch.object(
             MatchViewSet,
@@ -10313,9 +10314,7 @@ class FixtureKnockoutRoundFormatRaceTests(
                 serializer,
             )
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         with patch.object(
             MatchViewSet,

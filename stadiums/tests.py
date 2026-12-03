@@ -1,7 +1,11 @@
 
 from django.test import TestCase, TransactionTestCase
 from rest_framework import status
-from rest_framework.test import APIClient
+
+from config.test_helpers import (
+    create_staff_user,
+    staff_api_client,
+)
 
 from leagues.models import League
 from clubs.models import Club
@@ -11,7 +15,8 @@ from stadiums.models import Stadium
 class StadiumAPITests(TestCase):
 
     def setUp(self):
-        self.client = APIClient()
+        self.staff_user = create_staff_user()
+        self.client = staff_api_client(user=self.staff_user)
 
         self.league = League.objects.create(
             name="Premier League",
@@ -5740,13 +5745,10 @@ class StadiumCrossApplicationTests(TestCase):
         )
 
     def assert_protected_api_deletion(self, url):
-        from rest_framework.test import APIClient
 
         original = self.full_snapshot()
 
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         response = client.delete(url)
 
@@ -7516,8 +7518,9 @@ class StadiumConcurrentCreationTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
-                    raise_request_exception=False
+                client = staff_api_client(
+                    user=self.staff_user,
+                    raise_request_exception=False,
                 )
 
                 barrier.wait(timeout=15)
@@ -7934,8 +7937,9 @@ class StadiumConcurrentUpdateTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
-                    raise_request_exception=False
+                client = staff_api_client(
+                    user=self.staff_user,
+                    raise_request_exception=False,
                 )
 
                 barrier.wait(timeout=15)
@@ -8332,8 +8336,9 @@ class StadiumConcurrentDeletionTests(TransactionTestCase):
             close_old_connections()
 
             try:
-                client = APIClient(
-                    raise_request_exception=False
+                client = staff_api_client(
+                    user=self.staff_user,
+                    raise_request_exception=False,
                 )
 
                 barrier.wait(timeout=15)
@@ -8685,9 +8690,7 @@ class StadiumDestinationRaceTests(TransactionTestCase):
         return StadiumCRUDTests.database_snapshot(self)
 
     def execute_request(self, action):
-        client = APIClient(
-            raise_request_exception=False
-        )
+        client = staff_api_client(user=self.staff_user, raise_request_exception=False)
 
         if action == "create":
             return client.post(
